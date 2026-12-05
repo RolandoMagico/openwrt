@@ -4,7 +4,7 @@
 # Author: Leonard Anderweit <leonard.anderweit@gmail.com>, based on mkits-zyxel-factory-filogic.sh.
 
 usage() {
-	echo "Usage: `basename $0` output fitimage conf loadaddr"
+	echo "Usage: `basename $0` output fitimage conf loadaddr [arch]"
 	exit 1
 }
 
@@ -16,6 +16,7 @@ OUTPUT="$1"; shift
 FITIMAGE="$1"; shift
 CONF="$1"; shift
 LOADADDR="$1"; shift
+ARCH="${1:-arm64}"
 
 # Create a default, fully populated ITS file
 echo "\
@@ -27,7 +28,7 @@ echo "\
 		kernel-1 {
 			data = /incbin/(\"${FITIMAGE}\");
 			type = \"avm,fit\";
-			arch = \"arm64\";
+			arch = \"${ARCH}\";
 			os = \"linux\";
 			compression = \"none\";
 			load = <${LOADADDR}>;

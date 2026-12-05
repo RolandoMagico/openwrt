@@ -1,5 +1,5 @@
 DTS_DIR := $(DTS_DIR)/qcom
-DEVICE_VARS += AVM_CONTAINER_CONFIG BOOT_SCRIPT MERCUSYS_SUPPORT_STRING
+DEVICE_VARS += AVM_CONTAINER_ARCH AVM_CONTAINER_CONFIG AVM_CONTAINER_LOADADDR BOOT_SCRIPT MERCUSYS_SUPPORT_STRING
 
 define Build/fit-avm
 	$(call Build/fit-its,$(1))
@@ -19,7 +19,9 @@ endef
 
 define Build/avm-container
 	$(TOPDIR)/scripts/mkits-avm-container.sh \
-		$@.its $@ $(AVM_CONTAINER_CONFIG) $(KERNEL_LOADADDR)
+		$@.its $@ $(AVM_CONTAINER_CONFIG) \
+		$(if $(AVM_CONTAINER_LOADADDR),$(AVM_CONTAINER_LOADADDR),$(KERNEL_LOADADDR)) \
+		$(if $(AVM_CONTAINER_ARCH),$(AVM_CONTAINER_ARCH),arm64)
 	PATH=$(LINUX_DIR)/scripts/dtc:$(PATH) mkimage -f $@.its $@.new
 	@mv $@.new $@
 endef
@@ -84,6 +86,8 @@ define Device/avm_fritzbox-7510
 	DEVICE_MODEL := FRITZ!Box 7510
 	DEVICE_DTS_CONFIG := maple_HW271_config_1
 	AVM_CONTAINER_CONFIG := maple_HW271_config_1
+	AVM_CONTAINER_ARCH := arm
+	AVM_CONTAINER_LOADADDR := 0x41208000
 	DEVICE_DTS_LOADADDR := 0x43000000
 	SOC := ipq5018
 	KERNEL = kernel-bin | lzma | fit-avm lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb.lzma | avm-header | \
