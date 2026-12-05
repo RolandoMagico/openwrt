@@ -399,7 +399,8 @@
 &wifi {
 	// IPQ5018
 	qcom,rproc = <&q6_wcss_pd1>;
-	qcom,calibration-variant = "AVM-FritzBox7510";
+	/* Provisional until a FRITZ!Box 7510-specific BDF is available. */
+	qcom,calibration-variant = "AVM-FritzBox4050";
 	qcom,ath11k-fw-memory-mode = <1>;
 	qcom,bdf-addr = <0x4c400000>;
 

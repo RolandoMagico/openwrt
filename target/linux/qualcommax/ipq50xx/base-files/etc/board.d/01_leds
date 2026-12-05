@@ -9,7 +9,8 @@ board_config_update
 board=$(board_name)
 
 case "$board" in
-avm,fritzbox-4050)
+avm,fritzbox-4050|\
+avm,fritzbox-7510)
 	ucidef_set_led_netdev "wan" "WAN" "green:info" "wan"
 	ucidef_set_led_netdev "wlan" "WLAN" "green:wlan" "phy0-ap0" "link tx rx"
 	;;
