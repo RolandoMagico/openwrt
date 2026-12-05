@@ -82,7 +82,7 @@ define Device/avm_fritzbox-7510
 	$(call Device/FitImageLzma)
 	DEVICE_VENDOR := AVM
 	DEVICE_MODEL := FRITZ!Box 7510
-	DEVICE_DTS_CONFIG := maple_HW271_config_0
+	DEVICE_DTS_CONFIG := maple_HW271_config_1
 	AVM_CONTAINER_CONFIG := maple_HW271_config_1
 	DEVICE_DTS_LOADADDR := 0x43000000
 	SOC := ipq5018
