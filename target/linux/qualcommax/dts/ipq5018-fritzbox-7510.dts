@@ -4,7 +4,6 @@
 
 #include "ipq5018.dtsi"
 #include "ipq5018-ess.dtsi"
-#include "ipq5018-qcn6122.dtsi"
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
@@ -15,10 +14,6 @@
 	compatible = "avm,fritzbox-7510", "qcom,ipq5018";
 
 	aliases {
-		led-boot = &led_power;
-		led-failsafe = &led_red;
-		led-running = &led_power;
-		led-upgrade = &led_red;
 		serial0 = &blsp1_uart1;
 	};
 
@@ -27,101 +22,13 @@
 		stdout-path = "serial0:115200n8";
 	};
 
-	keys {
-		compatible = "gpio-keys";
-		pinctrl-0 = <&button_pins>;
-		pinctrl-names = "default";
-
-		button-0 {
-			label = "wlan";
-			gpios = <&tlmm 13 GPIO_ACTIVE_LOW>;
-			linux,code = <KEY_RFKILL>;
-		};
-
-		button-1 {
-			label = "dect";
-			gpios = <&tlmm 17 GPIO_ACTIVE_LOW>;
-			linux,code = <KEY_PHONE>;
-		};
-
-		button-2 {
-			label = "wps";
-			gpios = <&tlmm 39 GPIO_ACTIVE_HIGH>;
-			linux,code = <KEY_WPS_BUTTON>;
-		};
-	};
-
 	reg_usb_vbus: regulator-usb-vbus {
 		compatible = "regulator-fixed";
 		regulator-name = "usb_vbus";
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
-		gpios = <&tlmm 45 GPIO_ACTIVE_HIGH>;
+		gpios = <&tlmm 18 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
-	};
-
-	led_spi {
-		compatible = "spi-gpio";
-		pinctrl-0 = <&spi_gpio_pins>;
-		pinctrl-names = "default";
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		sck-gpios = <&tlmm 46 GPIO_ACTIVE_HIGH>;
-		mosi-gpios = <&tlmm 18 GPIO_ACTIVE_HIGH>;
-		cs-gpios = <&tlmm 40 GPIO_ACTIVE_HIGH>;
-		num-chipselects = <1>;
-
-		led_gpio: led_gpio@0 {
-			compatible = "fairchild,74hc595";
-			reg = <0>;
-			gpio-controller;
-			#gpio-cells = <2>;
-			registers-number = <1>;
-			spi-max-frequency = <100000>;
-			spi-cs-high;
-			spi-cpol;
-		};
-	};
-
-	leds {
-		compatible = "gpio-leds";
-
-		led_red: led-info-red {
-			function = "info";
-			color = <LED_COLOR_ID_RED>;
-			gpios = <&led_gpio 0 GPIO_ACTIVE_HIGH>;
-		};
-
-		led-info-green {
-			function = "info";
-			color = <LED_COLOR_ID_GREEN>;
-			gpios = <&led_gpio 1 GPIO_ACTIVE_HIGH>;
-		};
-
-		led-wps {
-			function = LED_FUNCTION_WPS;
-			color = <LED_COLOR_ID_GREEN>;
-			gpios = <&led_gpio 2 GPIO_ACTIVE_HIGH>;
-		};
-
-		led-dect {
-			function = "dect";
-			color = <LED_COLOR_ID_GREEN>;
-			gpios = <&led_gpio 3 GPIO_ACTIVE_HIGH>;
-		};
-
-		led-wlan {
-			function = LED_FUNCTION_WLAN;
-			color = <LED_COLOR_ID_GREEN>;
-			gpios = <&led_gpio 4 GPIO_ACTIVE_HIGH>;
-		};
-
-		led_power: led-power {
-			function = LED_FUNCTION_POWER;
-			color = <LED_COLOR_ID_GREEN>;
-			gpios = <&led_gpio 5 GPIO_ACTIVE_HIGH>;
-		};
 	};
 };
 
@@ -136,125 +43,14 @@
 	status = "okay";
 };
 
-&mdio1 {
-	pinctrl-0 = <&mdio1_pins>;
-	pinctrl-names = "default";
-	reset-gpios = <&tlmm 1 GPIO_ACTIVE_LOW>;
-
-	status = "okay";
-
-	qca8337_0: ethernet-phy@0 {
-		reg = <0>;
-	};
-
-	qca8337_1: ethernet-phy@1 {
-		reg = <1>;
-	};
-
-	qca8337_2: ethernet-phy@2 {
-		reg = <2>;
-	};
-
-	qca8337_3: ethernet-phy@3 {
-		reg = <3>;
-	};
-
-	qca8337_4: ethernet-phy@4 {
-		reg = <4>;
-	};
-
-	ethernet-switch@11 {
-		compatible = "qca,qca8337";
-		reg = <0x11>;
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		ethernet-ports {
-			#address-cells = <1>;
-			#size-cells = <0>;
-
-			ethernet-port@1 {
-				reg = <1>;
-				label = "lan1";
-				phy-handle = <&qca8337_0>;
-			};
-
-			ethernet-port@3 {
-				reg = <3>;
-				label = "lan2";
-				phy-handle = <&qca8337_2>;
-			};
-
-			ethernet-port@5 {
-				reg = <5>;
-				label = "lan3";
-				phy-handle = <&qca8337_4>;
-			};
-
-			ethernet-port@6 {
-				reg = <6>;
-				label = "cpu";
-				phy-mode = "sgmii";
-				ethernet = <&gmac1>;
-				qca,sgmii-enable-pll;
-
-				fixed-link {
-					speed = <1000>;
-					full-duplex;
-				};
-			};
-		};
-	};
-};
-
+/* single RJ45 port: IPQ5018 GMAC0 -> internal GE PHY (AVM: dp1, lan1) */
 &gmac0 {
-	label = "wan";
-
-	status = "okay";
-};
-
-&gmac1 {
-	phy-mode = "sgmii";
-
-	status = "okay";
-
-	fixed-link {
-		speed = <1000>;
-		full-duplex;
-	};
-};
-
-&uniphy0 {
-	assigned-clocks = <&uniphy0 UNIPHY_CLK_REF>;
-	assigned-clock-rates = <UNIPHY_REFCLK_25MHZ>;
+	label = "lan";
 
 	status = "okay";
 };
 
 &tlmm {
-	button_pins: button-pins {
-		pins = "gpio13", "gpio17", "gpio39";
-		function = "gpio";
-		drive-strength = <8>;
-		bias-pull-up;
-	};
-
-	mdio1_pins: mdio-state {
-		mdc-pins {
-			pins = "gpio36";
-			function = "mdc";
-			drive-strength = <8>;
-			bias-pull-up;
-		};
-
-		mdio-pins {
-			pins = "gpio37";
-			function = "mdio";
-			drive-strength = <8>;
-			bias-pull-up;
-		};
-	};
-
 	qpic_pins: qpic-state {
 		clock-pins {
 			pins = "gpio9";
@@ -283,13 +79,6 @@
 		function = "blsp0_uart0";
 		drive-strength = <8>;
 		bias-disable;
-	};
-
-	spi_gpio_pins: spi-gpio-pins {
-		pins = "gpio18", "gpio40", "gpio46";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-down;
 	};
 };
 
@@ -383,26 +172,17 @@
 	status = "okay";
 };
 
+/* IPQ5018 internal radio only, 2.4 GHz (no QCN6102 on the 7510) */
 &q6v5_wcss {
-	/* The QCN6102 radio should map to UPD ID 2. Without       */
-	/* bootargs, the firmware will expect it to be on UPD ID 3 */
-	boot-args = <
-		/*       type:	*/	0x2	/* PCIE0	*/
-		/*     length:	*/	4
-		/*     UPD ID:	*/	2
-		/* reset GPIO:	*/	15
-		/*   reserved:	*/	0 0>;
-
-	status = "okay";
+	firmware-name = "ath11k/IPQ5018/hw1.0/q6_fw.mdt",
+			"ath11k/IPQ5018/hw1.0/m3_fw.mdt";
 };
 
 &wifi {
-	// IPQ5018
-	qcom,rproc = <&q6_wcss_pd1>;
+	qcom,rproc = <&q6v5_wcss>;
 	/* Provisional until a FRITZ!Box 7510-specific BDF is available. */
 	qcom,calibration-variant = "AVM-FritzBox4050";
 	qcom,ath11k-fw-memory-mode = <1>;
-	qcom,bdf-addr = <0x4c400000>;
 
 	status = "okay";
 };

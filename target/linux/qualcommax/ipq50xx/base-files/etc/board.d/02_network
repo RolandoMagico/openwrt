@@ -22,8 +22,10 @@ ipq50xx_setup_interfaces()
 	glinet,gl-x2000)
 		ucidef_set_interfaces_lan_wan "lan" "wan"
 		;;
+	avm,fritzbox-7510)
+		ucidef_set_interface_lan "lan"
+		;;
 	avm,fritzbox-4050|\
-	avm,fritzbox-7510|\
 	cmcc,mr3000d-ci|\
 	cmcc,rax3000q|\
 	linksys,mx2000|\
@@ -70,8 +72,12 @@ ipq50xx_setup_macs()
 	local wan_mac=""
 
 	case $board in
-	avm,fritzbox-4050|\
 	avm,fritzbox-7510)
+		lan_mac=$(cat /proc/device-tree/chosen/maca)
+		[ -n "$lan_mac" ] && ucidef_set_interface_macaddr "lan" $lan_mac
+		[ -n "$lan_mac" ] && ucidef_set_label_macaddr "$lan_mac"
+		;;
+	avm,fritzbox-4050)
 		wan_mac=$(cat /proc/device-tree/chosen/macdsl)
 		lan_mac=$(cat /proc/device-tree/chosen/maca)
 		[ -n "$wan_mac" ] && ucidef_set_interface_macaddr "wan" $wan_mac

@@ -1,11 +1,10 @@
 DTS_DIR := $(DTS_DIR)/qcom
-DEVICE_VARS += AVM_CONTAINER_ARCH AVM_CONTAINER_CONFIG DEVICE_AVM_FIT_ARCH BOOT_SCRIPT MERCUSYS_SUPPORT_STRING
+DEVICE_VARS += AVM_CONTAINER_CONFIG BOOT_SCRIPT MERCUSYS_SUPPORT_STRING
 
 define Build/fit-avm
 	$(call Build/fit-its,$(1))
 	$(SED) '/algo = "crc32";/a\value = <0>;' \
 		-e '/hash-2/,+2d' \
-		-e 's/arch = "$(LINUX_KARCH)";/arch = "$(if $(DEVICE_AVM_FIT_ARCH),$(DEVICE_AVM_FIT_ARCH),$(LINUX_KARCH))";/g' \
 		-e 's/compression = "none";/compression = "lzma";/g' \
 		$@.its
 	$(eval dtb=$(basename $(word 2,$(1))))
@@ -20,9 +19,7 @@ endef
 
 define Build/avm-container
 	$(TOPDIR)/scripts/mkits-avm-container.sh \
-		$@.its $@ $(AVM_CONTAINER_CONFIG) \
-		$(KERNEL_LOADADDR) \
-		$(if $(AVM_CONTAINER_ARCH),$(AVM_CONTAINER_ARCH),arm64)
+		$@.its $@ $(AVM_CONTAINER_CONFIG) $(KERNEL_LOADADDR)
 	PATH=$(LINUX_DIR)/scripts/dtc:$(PATH) mkimage -f $@.its $@.new
 	@mv $@.new $@
 endef
@@ -85,11 +82,10 @@ define Device/avm_fritzbox-7510
 	$(call Device/FitImageLzma)
 	DEVICE_VENDOR := AVM
 	DEVICE_MODEL := FRITZ!Box 7510
-	KERNEL_LOADADDR := 0x41208000
-	DEVICE_DTS_CONFIG := maple_HW271_config_1
-	AVM_CONTAINER_CONFIG := maple_HW271_config_1
-	AVM_CONTAINER_ARCH := arm
-	DEVICE_AVM_FIT_ARCH := arm
+	DEVICE_DTS_CONFIG := maple_HW271_config_0
+	# EVA picks the container config by HWSubRevision (4050: subrev 1 ->
+	# config_1). Offer all plausible ones; the first is the default.
+	AVM_CONTAINER_CONFIG := maple_HW271_config_2,maple_HW271_config_1,maple_HW271_config_0,maple_HW271_config_3
 	DEVICE_DTS_LOADADDR := 0x43000000
 	SOC := ipq5018
 	KERNEL = kernel-bin | lzma | fit-avm lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb.lzma | avm-header | \
@@ -97,10 +93,9 @@ define Device/avm_fritzbox-7510
 	KERNEL_INITRAMFS = kernel-bin | lzma | fit-avm lzma $$(KDIR)/image-$$(DEVICE_DTS).dtb.lzma with-initrd | \
 		avm-header | avm-container | avm-header
 	KERNEL_SIZE := 8192k
-	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018 \
 		ipq-wifi-avm_fritzbox-4050 \
-		fritz-caldata -uboot-envtools \
-		kmod-spi-gpio kmod-gpio-nxp-74hc164
+		fritz-caldata -uboot-envtools
 endef
 TARGET_DEVICES += avm_fritzbox-7510
 
