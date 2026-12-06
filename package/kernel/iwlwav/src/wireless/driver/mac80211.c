@@ -196,29 +196,25 @@ _wv_mgmt_stypes[NUM_NL80211_IFTYPES] = {
 #define CHAN5G(_channel, _freq) {       \
   .band           = NL80211_BAND_5GHZ,  \
   .hw_value       = (_channel),         \
-  .center_freq    = (_freq),            \
-  .off_channel_dfs_cac_ms = 360000      \
+  .center_freq    = (_freq),         \
 }
 
 #define CHAN5G_WEATHER(_channel, _freq) {       \
   .band           = NL80211_BAND_5GHZ,  \
   .hw_value       = (_channel),         \
-  .center_freq    = (_freq),            \
-  .off_channel_dfs_cac_ms = 5400000     \
+  .center_freq    = (_freq),         \
 }
 #else
 #define CHAN5G(_channel, _freq) {       \
   .band           = NL80211_BAND_5GHZ,  \
   .hw_value       = (_channel),         \
-  .center_freq    = (_freq),            \
-  .off_channel_dfs_cac_ms = 60000      \
+  .center_freq    = (_freq),         \
 }
 
 #define CHAN5G_WEATHER(_channel, _freq) {       \
   .band           = NL80211_BAND_5GHZ,  \
   .hw_value       = (_channel),         \
-  .center_freq    = (_freq),            \
-  .off_channel_dfs_cac_ms = 600000      \
+  .center_freq    = (_freq),         \
 }
 #endif
 
@@ -2341,8 +2337,10 @@ void wav_vif_handle_ml_chan_switch_done(wv_mac80211_t *mac80211, uint8 vap_id, u
 {
   struct ieee80211_vif *vif = wv_mac80211_get_vif(mac80211, vap_id);
 
-  ieee80211_ml_chan_switch_notif_done(vif, flag);
-  ILOG1_V("Multilink CSA related notification event");
+  /* Multi-link channel switches need the vendor mac80211; WAV600 parts
+   * do not do MLO. */
+  MTLK_UNREFERENCED_PARAM(vif);
+  ILOG1_D("Multilink CSA notification (flag %d) ignored", flag);
 }
 
 static void
@@ -2365,7 +2363,7 @@ _wv_all_vifs_csa_finish (wv_mac80211_t *mac80211)
     if (!wv_iface_inf->is_initialized)
       continue;
 
-    if (!mac80211->vif_array[i]->csa_active) {
+    if (!mac80211->vif_array[i]->bss_conf.csa_active) {
       WLOG_S("%s: CSA not active!", ieee80211_vif_to_name(mac80211->vif_array[i]));
       wv_iface_inf->csa_status = WV_CSA_NOT_DONE;
       continue;
@@ -2374,10 +2372,10 @@ _wv_all_vifs_csa_finish (wv_mac80211_t *mac80211)
     ILOG2_S("%s: Calling CSA/Chswitch finish", ieee80211_vif_to_name(mac80211->vif_array[i]));
 
     if (NL80211_IFTYPE_AP == mac80211->vif_array[i]->type)
-      ieee80211_csa_finish(mac80211->vif_array[i]);
+      ieee80211_csa_finish(mac80211->vif_array[i], 0);
     else if (NL80211_IFTYPE_STATION == mac80211->vif_array[i]->type)
       ieee80211_chswitch_done(mac80211->vif_array[i],
-                              wv_iface_inf->csa_status == WV_CSA_SUCCESS);
+                              wv_iface_inf->csa_status == WV_CSA_SUCCESS, 0);
 
     wv_iface_inf->csa_status = WV_CSA_NOT_DONE;
   }
@@ -2405,7 +2403,7 @@ _wv_all_vifs_color_change_finish (wv_mac80211_t *mac80211)
     if (!wv_iface_inf->is_initialized)
       continue;
 
-    if (!mac80211->vif_array[i]->color_change_active) {
+    if (!mac80211->vif_array[i]->bss_conf.color_change_active) {
       WLOG_S("%s: CCA not active!", ieee80211_vif_to_name(mac80211->vif_array[i]));
       continue;
     }
@@ -2413,9 +2411,9 @@ _wv_all_vifs_color_change_finish (wv_mac80211_t *mac80211)
     ILOG1_S("%s: Calling CCA/ColorSwitch finish", ieee80211_vif_to_name(mac80211->vif_array[i]));
 
     if (NL80211_IFTYPE_AP == mac80211->vif_array[i]->type)
-      ieee80211_color_change_finish (mac80211->vif_array[i]);
-    else if (NL80211_IFTYPE_STATION == mac80211->vif_array[i]->type)
-      ieee80211_color_switch_done (mac80211->vif_array[i], TRUE);
+      ieee80211_color_change_finish (mac80211->vif_array[i], 0);
+    /* A station follows the AP's color change in upstream mac80211
+     * itself; the vendor ieee80211_color_switch_done() is not needed. */
 
     curr_core = mtlk_vap_get_core(mtlk_df_get_vap_handle(
        mtlk_df_user_get_df(wv_iface_inf->df_user)));
@@ -2504,11 +2502,11 @@ _wv_ieee80211_op_pre_channel_switch (struct ieee80211_hw *hw,
   WAVE_WV_CHECK_PTR_RES(wv_iface_inf);
 
   if (vif->type ==  NL80211_IFTYPE_STATION) {
-    /* change state of the channel to DFS AVAILIABLE so that AP vifs will be
-     * able to follow the station if the far AP made a CSA to a DFS channel.
-     * otherwise AP vifs need to do CAC on the channel
+    /* The vendor cfg80211 let the driver mark the new channel available
+     * here, so that AP vifs of a repeater could follow the station onto a
+     * DFS channel without a CAC. Upstream cfg80211 does not allow that;
+     * the AP vifs have to do a CAC there.
      */
-    cfg80211_set_dfs_state(hw->wiphy, chandef, NL80211_DFS_AVAILABLE);
 
     ILOG1_S("%s: STA CSA will be handled in ieee80211_channel_switch.",
             ieee80211_vif_to_name(vif));
@@ -3823,7 +3821,7 @@ static int wv_negotiate_sta_he_cap(mtlk_df_user_t *df_user,
   MTLK_ASSERT(NULL != core);
 
   rcu_read_lock();
-  chan = rcu_dereference(vif->chanctx_conf)->def.chan;
+  chan = rcu_dereference(vif->bss_conf.chanctx_conf)->def.chan;
   MTLK_ASSERT(NULL != chan);
   rcu_read_unlock();
 
@@ -4131,7 +4129,7 @@ static int wv_negotiate_sta_eht_cap(mtlk_df_user_t *df_user,
   MTLK_ASSERT(NULL != core);
 
   rcu_read_lock();
-  chan = rcu_dereference(vif->chanctx_conf)->def.chan;
+  chan = rcu_dereference(vif->bss_conf.chanctx_conf)->def.chan;
   MTLK_ASSERT(NULL != chan);
   rcu_read_unlock();
 
@@ -4217,7 +4215,7 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
   sta_info_p = &sta_p->info;
 
   for (band = 0; band < NUM_SUPPORTED_BANDS; band++) {
-    unsigned long basic_rates = sta->supp_rates[band];
+    unsigned long basic_rates = sta->deflink.supp_rates[band];
     for_each_set_bit(i, &basic_rates, BITS_PER_LONG) {
       int bitrate = hw->wiphy->bands[band]->bitrates[i].bitrate / 5;
       sta_info_p->rates[sta_info_p->supported_rates_len++] = bitrate;
@@ -4239,24 +4237,21 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
   wv_iface_inf->ndp_counter = 0;
 
 
-#if 1
-  BUG_ON(vif->type == NL80211_IFTYPE_AP && !sta->resp);
-#endif
-
-  /* If code below is not working, check if "last association request" patch is in kernel and hostapd */
-  if (sta->resp) {
+  /* Without the vendor mac80211 there is no (re)association request
+   * here; see wave_sta_assoc_req(). */
+  if (wave_sta_assoc_req(sta)) {
     wv_ie80211_elems elems;
     mtlk_error_t res = MTLK_ERR_OK;
-    struct ieee80211_mgmt *p_frame= (struct ieee80211_mgmt *)sta->resp;
+    struct ieee80211_mgmt *p_frame= (struct ieee80211_mgmt *)wave_sta_assoc_req(sta);
     /* Association request by default */
     uint8 *ie_ptr = p_frame->u.assoc_req.variable;
     memset(&elems, 0, sizeof(elems));
     /* Or maybe we have Reassociation request? */
-    if (MAN_TYPE_REASSOC_REQ == (WLAN_FC_GET_STYPE(mtlk_wlan_pkt_get_frame_ctl(sta->resp)) >> FRAME_SUBTYPE_SHIFT))
+    if (MAN_TYPE_REASSOC_REQ == (WLAN_FC_GET_STYPE(mtlk_wlan_pkt_get_frame_ctl(wave_sta_assoc_req(sta))) >> FRAME_SUBTYPE_SHIFT))
       ie_ptr = p_frame->u.reassoc_req.variable;
 
     /* Adjust frame length before parsing IEs */
-    res = mtlk_mgmt_parse_elems(ie_ptr, (sta->resp_len-((unsigned long)ie_ptr-(unsigned long)p_frame)), &elems);
+    res = mtlk_mgmt_parse_elems(ie_ptr, (wave_sta_assoc_req_len(sta)-((unsigned long)ie_ptr-(unsigned long)p_frame)), &elems);
     if (MTLK_ERR_OK != res) {
       ELOG_S("%s: Error parsing IE elements", ieee80211_vif_to_name(vif));
       res = MTLK_ERR_PARAMS;
@@ -4362,9 +4357,9 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
     sta_info_p->sid = wv_iface_inf->vif_sid;
   }
 
-  sta_info_p->listen_interval = sta->listen_interval;
+  sta_info_p->listen_interval = wave_sta_listen_interval(sta);
 
-  sta_info_p->rssi_dbm = (int32)sta->rssi;
+  sta_info_p->rssi_dbm = MIN_RSSI; /* not measured; see wave_compat.h */
   mtlk_stadb_stats_set_mgmt_rssi(sta_info_p, sta_info_p->rssi_dbm);
   ILOG2_D("Get RSSI from HOSTAPD: info->rssi_dbm=%d", sta_info_p->rssi_dbm);
 
@@ -4376,7 +4371,7 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
         sizeof(zero_rx_mask)) != 0) {
       sta_info_p->ampdu_param =
           sta->deflink.ht_cap.ampdu_density << 2 | sta->deflink.ht_cap.ampdu_factor;
-      sta_info_p->tx_bf_cap_info = sta->deflink.ht_cap.tx_BF_cap_info;
+      sta_info_p->tx_bf_cap_info = wave_sta_ht_tx_bf_cap(sta);
       MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_11n, 1);
       MTLK_BIT_SET(sta_info_p->sta_net_modes, MTLK_WSSA_11N_SUPPORTED, 1);
     }
@@ -4416,9 +4411,9 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
   }
 #endif
 
-  MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_OMN_SUPPORTED, !!sta->opmode_notif);
+  MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_OMN_SUPPORTED, wave_sta_opmode_notif(sta));
 
-  if (sta->vendor_wds)
+  if (wave_sta_vendor_wds(sta))
     sta_info_p->WDS_client_type = FOUR_ADDRESSES_STATION;
 
   res = _mtlk_df_user_invoke_core(mtlk_df_user_get_df(df_user),
@@ -4471,7 +4466,7 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
     /* vendor_wds == 3 is reliable multicast,
      * see IEEE80211_VENDOR_WDS_4ADDR_RMC from src/net/mac80211/ieee80211_i.h */
     wave_3addr_mcast_mode_t mcast_mode = {
-      .allow_3addr_mcast = !(sta->vendor_wds == 3),
+      .allow_3addr_mcast = !(wave_sta_vendor_wds(sta) == 3),
       .allow_3addr_mcast_filled = 1,
     };
     res = _mtlk_df_user_invoke_core(mtlk_df_user_get_df(df_user),
@@ -4593,11 +4588,9 @@ static int _wv_ieee80211_op_sta_state (struct ieee80211_hw *hw,
       goto out;
     }
   } else if (old_state == IEEE80211_STA_ASSOC && new_state == IEEE80211_STA_AUTHORIZED) {
-    if (mtlk_vap_is_sta(vap_handle)) {
-      /* change state of the channel to DFS AVAILIABLE so that AP vifs will be
-       * able to be ENABLED into the DFS channel without the need of CAC. */
-      cfg80211_set_dfs_state(hw->wiphy, &vif->bss_conf.chandef, NL80211_DFS_AVAILABLE);
-    }
+    /* The vendor cfg80211 let the driver mark the channel of a connected
+     * station available, so that AP vifs could start there without a
+     * CAC. Upstream cfg80211 does not allow that. */
     ret = _wv_request_change_station(df_user, sta, TRUE);
     if (ret) { /* Linux error code */
       ELOG_SY("%s: request to change state of station %Y failed",
@@ -5307,10 +5300,10 @@ static void _wv_ieee80211_op_bss_info_changed (struct ieee80211_hw *hw,
    * channel and CSA IE. mac80211 will update beacon again once CSA
    * is done
    */
-  if ((vif->csa_active || vif->color_change_active) && ((changed & BSS_CHANGED_BEACON) ||
+  if ((vif->bss_conf.csa_active || vif->bss_conf.color_change_active) && ((changed & BSS_CHANGED_BEACON) ||
       (changed & BSS_CHANGED_AP_PROBE_RESP))) {
     ILOG0_SS("%s: %s in progress. FW manages in beacon.",
-            ieee80211_vif_to_name(vif), (vif->csa_active) ? "CSA" : "CCA");
+            ieee80211_vif_to_name(vif), (vif->bss_conf.csa_active) ? "CSA" : "CCA");
     changed &= ~BSS_CHANGED_BEACON;
     changed &= ~BSS_CHANGED_AP_PROBE_RESP;
     if (!changed)
@@ -5354,7 +5347,7 @@ static void _wv_ieee80211_op_bss_info_changed (struct ieee80211_hw *hw,
   if (!(mtlk_vap_is_sta(vap_handle) && (changed & BSS_CHANGED_BEACON_INT)) &&
       !(changed & (BSS_CHANGED_ERP_CTS_PROT | BSS_CHANGED_ERP_PREAMBLE |
                    BSS_CHANGED_ERP_SLOT | BSS_CHANGED_BASIC_RATES |
-                   BSS_CHANGED_AP_ISOLATE | BSS_CHANGED_HE_BSS_COLOR))) {
+                   BSS_CHANGED_HE_BSS_COLOR))) {
     return;
   }
 
@@ -5365,11 +5358,14 @@ static void _wv_ieee80211_op_bss_info_changed (struct ieee80211_hw *hw,
   bss_change_params.info = info;
   bss_change_params.changed = changed;
   bss_change_params.vap_index = wv_iface_inf->vap_index;
-  bss_change_params.color_change_color = vif->color_change_color;
-  bss_change_params.color_switchtime = vif->color_switch_time;
-  bss_change_params.color_change_cntdown = vif->color_change_cntdown;
-  bss_change_params.color_change_active = vif->color_change_active;
-  bss_change_params.he_oper_color_offset_beacon = vif->he_oper_color_offset_beacon;
+  bss_change_params.color_change_color = vif->bss_conf.color_change_color;
+  bss_change_params.color_change_active = vif->bss_conf.color_change_active;
+  /* The vendor mac80211 also passed the color switch time, the color
+   * change countdown and the offset of the HE operation element in the
+   * beacon. Upstream keeps those in its beacon state. */
+  bss_change_params.color_switchtime = 0;
+  bss_change_params.color_change_cntdown = 0;
+  bss_change_params.he_oper_color_offset_beacon = 0;
 
   /* Keep trying in case scan is in progress for the current radio */
   {
@@ -5698,7 +5694,10 @@ _set_he_support (mtlk_handle_t hw_handle, struct ieee80211_supported_band *cfg80
 
   ILOG1_SS("he %s supported for %s band", is_supported ? "is" : "not", nl_band_to_str[band]);
 
-  cfg80211_band->he_cap.has_he = is_supported;
+  /* The vendor cfg80211 had an HE flag in the band. Upstream a band
+   * supports HE when it has iftype data with HE capabilities; see
+   * _wv_mac80211_update_he_capa(). */
+  MTLK_UNREFERENCED_PARAM(cfg80211_band);
 }
 
 #ifdef MTLK_WAVE_700
@@ -5740,6 +5739,9 @@ _wv_mac80211_update_he_capa (mtlk_handle_t hw_handle,
   u32 idx;
   mtlk_hw_t *hw = HANDLE_T_PTR(mtlk_hw_t, hw_handle);
   BOOL gen6_d2 = mtlk_hw_type_is_gen6_d2(hw);
+
+  if (!hw_get_he_support(hw_handle))
+    return;
 
   if(num_sts > 4) {
     ELOG_D("Unsupported STS:%d", num_sts);
@@ -6009,7 +6011,9 @@ wv_ieee80211_setup_register (struct device *dev, wave_radio_t *radio, wv_mac8021
                        WIPHY_FLAG_AP_UAPSD);
 
   if (mtlk_mmb_drv_get_disable_11d_hint_param()) {
-    hw->wiphy->flags |= WIPHY_FLAG_DISABLE_11D_HINT;
+    /* The vendor flag WIPHY_FLAG_DISABLE_11D_HINT; upstream ignores the
+     * country element of APs with this regulatory flag. */
+    hw->wiphy->regulatory_flags |= REGULATORY_COUNTRY_IE_IGNORE;
     ILOG0_V("11d hints are disabled");
   }
 
@@ -6032,7 +6036,8 @@ wv_ieee80211_setup_register (struct device *dev, wave_radio_t *radio, wv_mac8021
   /* it is possible to specify scan dwell times using attribute NL80211_ATTR_MEASUREMENT_DURATION in scan request */
   wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_SET_SCAN_DWELL);
 
-  hw->wiphy->regulatory_flags = REGULATORY_WIPHY_DISABLE_INTERSECTION;
+  /* The vendor REGULATORY_WIPHY_DISABLE_INTERSECTION has no upstream
+   * counterpart; cfg80211 always intersects the regulatory domains. */
 
   hw->wiphy->max_scan_ssids = MAX_SCAN_SSIDS;
   hw->wiphy->max_sched_scan_ssids = MAX_SCAN_SSIDS;
@@ -6040,9 +6045,6 @@ wv_ieee80211_setup_register (struct device *dev, wave_radio_t *radio, wv_mac8021
   hw->wiphy->max_match_sets = MAX_MATCH_SETS;
   hw->wiphy->max_scan_ie_len = MAX_SCAN_IE_LEN;
   hw->wiphy->max_sched_scan_ie_len = MAX_SCAN_IE_LEN;
-  hw->wiphy->out_of_scan_caching = 0; /* disabled */
-  hw->wiphy->allow_scan_during_cac = 0; /* disabled */
-  hw->wiphy->scan_cache_pause = 1; /* in pause */
 #ifdef ONEWIFI_IWLWAV_DEV
   hw->wiphy->max_acl_mac_addrs = MAX_ACL_MACS;
 #endif
@@ -6080,8 +6082,10 @@ wv_ieee80211_setup_register (struct device *dev, wave_radio_t *radio, wv_mac8021
   }
 
   if (wave_radio_get_is_zwdfs_radio(radio)) {
-    hw->wiphy->flags |= WIPHY_FLAG_USE_OFFCHANNEL_CAC;
-    ILOG0_D("off channel CAC is used on radio %d", wave_radio_id_get(radio));
+    /* The vendor cfg80211 ran the CAC for zero-wait DFS on such a
+     * radio (WIPHY_FLAG_USE_OFFCHANNEL_CAC). Upstream offers background
+     * radar detection instead, which the driver does not implement. */
+    WLOG_D("Off-channel CAC on radio %d is not supported", wave_radio_id_get(radio));
   }
 
   /* Setting up passive scan on radar channels */
@@ -6209,8 +6213,10 @@ _wv_ieee80211_hw_rx_status (struct ieee80211_hw *mac80211_hw, struct ieee80211_r
   rx_status->freq = freq;
   rx_status->rate_idx = rate_idx;
   rx_status->nss = nss;
-  rx_status->snr_db = snr_db;
-  rx_status->noise = noise_dbm;
+  /* The vendor rx status also carried the SNR and the noise level;
+   * upstream has no fields for them. */
+  MTLK_UNREFERENCED_PARAM(snr_db);
+  MTLK_UNREFERENCED_PARAM(noise_dbm);
 
   switch (ccd->width) {
   case CW_20:
@@ -6295,7 +6301,7 @@ wv_ieee80211_tx_status (struct ieee80211_hw *hw, struct sk_buff *skb, uint8 stat
   if ((status == TX_STATUS_SUCCESS) && !(info->flags & IEEE80211_TX_CTL_NO_ACK))
     info->flags |= IEEE80211_TX_STAT_ACK;
 
-  ieee80211_tx_status(hw, skb);
+  ieee80211_tx_status_skb(hw, skb);
 }
 
 void __MTLK_IFUNC
@@ -6371,11 +6377,15 @@ wv_ieee80211_radar_detected (wv_mac80211_t *mac80211, struct mtlk_chan_def *mcd,
   chandef.center_freq2 = mcd->center_freq2;
 
 
-#if 0
-  ieee80211_radar_detected_rbm(hw, &chandef, rbm);
-#else
-  ieee80211_radar_detected_rbm(hw, &chandef, rbm, rt);
-#endif
+  /*
+   * The vendor mac80211 took the channel, the radar bit map of the
+   * 20 MHz channels hit and the radar type. Upstream marks every
+   * channel context with radar detection enabled; the driver uses
+   * mac80211's emulated single context, so that is the one in use.
+   */
+  MTLK_UNREFERENCED_PARAM(rbm);
+  MTLK_UNREFERENCED_PARAM(rt);
+  ieee80211_radar_detected(hw, NULL);
 }
 
 void __MTLK_IFUNC
@@ -6483,7 +6493,7 @@ static void _wv_ieee80211_op_sta_statistics (struct ieee80211_hw *hw,
   sta_entry *priv_sta = NULL;
   int8 max_rssi;
 
-  if ((vif->type == NL80211_IFTYPE_STATION) && !vif->bss_conf.assoc) {
+  if ((vif->type == NL80211_IFTYPE_STATION) && !vif->cfg.assoc) {
     ILOG2_Y("STA Mode: Not connected any AP: %Y", sta->addr);
     return;
   }
@@ -6770,7 +6780,7 @@ _wv_ieee80211_get_beacon_cfg_data (struct ieee80211_hw *hw,
 
   memset(wv_beacon_cfg, 0, sizeof(*wv_beacon_cfg));
 
-  wv_beacon_cfg->beacon_tmpl = ieee80211_beacon_get_template(hw, vif, &offs);
+  wv_beacon_cfg->beacon_tmpl = ieee80211_beacon_get_template(hw, vif, &offs, 0);
   if (!wv_beacon_cfg->beacon_tmpl) {
     res = MTLK_ERR_PARAMS;
     goto out;
@@ -7475,7 +7485,7 @@ _wv_cca_timeout (mtlk_osal_timer_t *timer, mtlk_handle_t data)
     if (!wv_iface_inf->is_initialized)
       continue;
 
-    if (mac80211->vif_array[i]->color_change_active) {
+    if (mac80211->vif_array[i]->bss_conf.color_change_active) {
       ELOG_S("%s: CCA active even after timeout!", ieee80211_vif_to_name(mac80211->vif_array[i]));
 
 #if 1
@@ -7696,7 +7706,8 @@ wv_ieee80211_eapol_rx (wv_mac80211_t * mac80211,
   rx_status->flag |= RX_FLAG_DECRYPTED;
   rx_status->flag |= RX_FLAG_SKIP_MONITOR;
   rx_status->flag |= (RX_FLAG_MMIC_STRIPPED | RX_FLAG_IV_STRIPPED);
-  rx_status->flag |= RX_FLAG_CTRL_PORT_PROTO;
+  /* The vendor RX_FLAG_CTRL_PORT_PROTO is not needed: upstream mac80211
+   * recognizes the control port frame by its ETH_P_PAE protocol. */
 
   ILOG2_V("RX EAPOL frame");
   ieee80211_rx_ni(mac80211->mac80211_hw, skb);

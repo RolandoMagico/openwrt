@@ -57,6 +57,96 @@ static inline const char *ieee80211_vif_to_name(struct ieee80211_vif *vif)
 	return wdev->netdev->name;
 }
 
+/*
+ * Values of the NSTS field in the first octet of the HE PPE thresholds,
+ * named in the vendor ieee80211.h only.
+ */
+#ifndef IEEE80211_PPE_THRES0_NSTS_1
+#define IEEE80211_PPE_THRES0_NSTS_1		0x1
+#define IEEE80211_PPE_THRES0_NSTS_3		0x3
+#endif
+
+/*
+ * The vendor mac80211 and hostapd handed the driver the (re)association
+ * request of a station in sta->resp. The driver took three things from
+ * it: the 20/40 MHz BSS coexistence element, the operating mode
+ * notification, and the AVM vendor element, which tells AVM repeaters
+ * that want four-address frames. Upstream has no such field, so the
+ * driver goes without; stations still associate.
+ */
+static inline const u8 *wave_sta_assoc_req(const struct ieee80211_sta *sta)
+{
+	return NULL;
+}
+
+static inline size_t wave_sta_assoc_req_len(const struct ieee80211_sta *sta)
+{
+	return 0;
+}
+
+/*
+ * The vendor mac80211 also gave the driver the station's listen interval
+ * and the RSSI of its association request. Upstream mac80211 keeps the
+ * listen interval in its private sta_info and has no RSSI to offer.
+ * The firmware gets the common default of 10 beacon intervals, and an
+ * RSSI meaning "not measured", until the next received frame.
+ * TODO: pass the real listen interval with a small mac80211 patch.
+ */
+#define WAVE_DEFAULT_LISTEN_INTERVAL	10
+
+static inline u16 wave_sta_listen_interval(const struct ieee80211_sta *sta)
+{
+	return WAVE_DEFAULT_LISTEN_INTERVAL;
+}
+
+/*
+ * More vendor station fields without an upstream counterpart:
+ * - ht_cap.tx_BF_cap_info, the transmit beamforming capabilities of the
+ *   HT capabilities element. Without it the firmware sees none.
+ * - opmode_notif, whether the station announced operating mode
+ *   notification support.
+ * - vendor_wds, set for AVM repeaters that use four-address frames
+ *   (3 for reliable multicast).
+ */
+static inline u32 wave_sta_ht_tx_bf_cap(const struct ieee80211_sta *sta)
+{
+	return 0;
+}
+
+static inline bool wave_sta_opmode_notif(const struct ieee80211_sta *sta)
+{
+	return false;
+}
+
+static inline int wave_sta_vendor_wds(const struct ieee80211_sta *sta)
+{
+	return 0;
+}
+
+/* The AVM vendor element, from the ieee80211.h of AVM's backports. */
+#ifndef WLAN_EID_AVM_VENDOR_VERSION_1
+#define WLAN_EID_AVM_VENDOR_VERSION_1			1
+#define WLAN_EID_AVM_VENDOR_WDS_CAPABLE_FLAG		0x00000001
+#define WLAN_EID_AVM_VENDOR_WDS_R_MC_CAPABLE_FLAG	0x00000002
+
+struct avm_ie {
+	u8 oui[3];
+	u8 type;
+	u8 version;
+	u8 sta_type;
+	__le32 capabilities;
+	u8 tlvs[2];
+} __packed;
+#endif
+
+/* Wireless extensions key algorithms that AVM's wireless.h added. */
+#ifndef IW_ENCODE_ALG_GCMP
+#define IW_ENCODE_ALG_GCMP		6
+#define IW_ENCODE_ALG_GCMP_256		7
+#define IW_ENCODE_ALG_BIP_GMAC_128	8
+#define IW_ENCODE_ALG_BIP_GMAC_256	9
+#endif
+
 /* A helper from the old backports; the kernel has only the flag now. */
 #ifndef netdev_set_def_destructor
 #define netdev_set_def_destructor(_dev) ((_dev)->needs_free_netdev = true)
