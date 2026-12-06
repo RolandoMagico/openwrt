@@ -80,14 +80,7 @@ int mgmttx_en[MTLK_MAX_HW_ADAPTERS_SUPPORTED]         = {1, 1, 1, 1};
 extern int step_to_fail;
 #endif
 static int disable_11d_hint = 0;
-/*
- * Zero-wait DFS runs a second radio on the 2.4 GHz card, on its fifth
- * antenna, to scan 5 GHz channels in the background. This port does
- * not drive that radio (it would need the vendor nl80211 commands), and
- * the firmware asserts while its PSD tables are loaded. Leave it off
- * unless asked for.
- */
-static int disable_zwdfs = 1;
+static int disable_zwdfs = 0;
 
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 int cpu_dma_latency = MTLK_HW_PM_QOS_DEFAULT; /* Default value of PM_QOS_CPU_DMA_LATENCY */
