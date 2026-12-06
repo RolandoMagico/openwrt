@@ -1300,11 +1300,20 @@ mtlk_sta_wait_delete (struct ieee80211_sta *mac80211_sta){
   mtlk_sta_decref(sta); /* For search */
   mtlk_sta_decref(sta); /* To get to zero */
   /* At that point is_added_to_driver is zero, so incref won't happen */
+  /*
+   * The reference count was balanced against the vendor mac80211, which
+   * held references of its own; upstream it does not end at zero, and
+   * every removal waited out the full timeout. This runs from sta_state
+   * under the wiphy lock, so hostapd stood still for 4 s each time a
+   * station went away, long enough for the next authentication attempt
+   * to time out ("did not acknowledge authentication response"). The
+   * wait went on afterwards regardless, so keep it short.
+   */
   if (mtlk_osal_atomic_get(&sta->ref_cnt)){
-    int res = mtlk_osal_event_wait(&sta->ref_cnt_event, 4000);
+    int res = mtlk_osal_event_wait(&sta->ref_cnt_event, 50);
     if (res != MTLK_ERR_OK){
-      ELOG_YD("sta %Y cleanup error, refcnt= %d", mac80211_sta->addr,
-              mtlk_osal_atomic_get(&sta->ref_cnt));
+      ILOG1_YD("sta %Y cleanup: refcnt= %d", mac80211_sta->addr,
+               mtlk_osal_atomic_get(&sta->ref_cnt));
     }
   }
 
