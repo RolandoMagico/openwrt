@@ -919,6 +919,14 @@ static void _wave_radio_proc_delete(wave_radio_t *radio)
 static __INLINE void
 __wave_radio_phy_status_avg_reset (wave_radio_phy_stat_t *radio_status);
 
+const uint8 * __MTLK_IFUNC
+wave_radio_eeprom_mac_addr_get (wave_radio_t *radio)
+{
+  if (!radio || !radio->ee_data)
+    return NULL;
+  return mtlk_eeprom_get_nic_mac_addr(radio->ee_data);
+}
+
 static int _wave_radio_context_init(wave_radio_t *radio)
 {
   iwpriv_cca_th_t cca_th;

@@ -600,4 +600,7 @@ wave_radio_reset_ofdma_stats(wave_radio_t *radio);
 
 void __MTLK_IFUNC wv_cfg80211_radio_ch_switch_notify (wave_radio_t *radio, struct mtlk_chan_def *ccd);
 
+const uint8 * __MTLK_IFUNC
+wave_radio_eeprom_mac_addr_get (wave_radio_t *radio);
+
 #endif

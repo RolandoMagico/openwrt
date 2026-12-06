@@ -7558,6 +7558,22 @@ wv_ieee80211_init (struct device *dev, void *radio_ctx, mtlk_handle_t hw_handle)
     return NULL;
   }
 
+  /*
+   * Upstream mac80211 takes the address of every interface it creates
+   * from perm_addr, and refuses to bring up one whose address is zero
+   * ("Address not available"). Start from the card's EEPROM address;
+   * the board can replace it through /sys/class/ieee80211/phyN/
+   * macaddress before any interface exists.
+   */
+  {
+    const uint8 *ee_addr = wave_radio_eeprom_mac_addr_get(radio);
+
+    if (ee_addr && is_valid_ether_addr(ee_addr))
+      ether_addr_copy(addr, ee_addr);
+    else
+      WLOG_V("No valid MAC address in the EEPROM; set one through sysfs");
+  }
+
   SET_IEEE80211_DEV(hw, dev);
   SET_IEEE80211_PERM_ADDR (hw, addr);
 
