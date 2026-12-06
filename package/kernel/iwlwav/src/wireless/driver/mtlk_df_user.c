@@ -9716,6 +9716,22 @@ _mtlk_df_user_init(mtlk_df_user_t *df_user,  const char *name)
     return MTLK_ERR_OK;
 }
 
+/*
+ * The master VAP of a radio exists from probe on, before userspace
+ * creates any interface. With the vendor mac80211 the driver allocated
+ * a netdev for it at probe, by way of ieee80211_if_alloc(), and handed
+ * that netdev to mac80211 when the first interface was created.
+ * Upstream mac80211 always allocates its netdevs itself. So the master
+ * VAP gets a placeholder netdev here, which is never registered, and
+ * swaps it for the mac80211 netdev of the first interface that comes
+ * up; see _wv_ieee80211_op_add_interface().
+ */
+struct net_device *
+mtlk_df_user_alloc_master_placeholder (const char *name)
+{
+  return alloc_netdev(0, name, NET_NAME_UNKNOWN, ether_setup);
+}
+
 mtlk_df_user_t*
 mtlk_df_user_create (mtlk_df_t *df, const char *name, struct net_device *ndev_p)
 {
@@ -9739,7 +9755,8 @@ mtlk_df_user_create (mtlk_df_t *df, const char *name, struct net_device *ndev_p)
   if(mtlk_vap_is_master_ap(mtlk_df_get_vap_handle(df)) && ndev_p == NULL) {
     struct ieee80211_hw *hw = wave_vap_ieee80211_hw_get(mtlk_df_get_vap_handle(df));
     ILOG0_V("Creating master netdev");
-    ndev_p = ieee80211_if_alloc(hw, name, 0, NL80211_IFTYPE_AP, NULL);
+    MTLK_UNREFERENCED_PARAM(hw);
+    ndev_p = mtlk_df_user_alloc_master_placeholder(name);
     if (ndev_p == NULL) {
       ELOG_V("Failed to allocate net device for master df user");
       goto free_df_user;

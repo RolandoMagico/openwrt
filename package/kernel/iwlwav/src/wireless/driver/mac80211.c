@@ -77,6 +77,7 @@ struct _wv_mac80211_t
   int vif_array_size;
   mtlk_osal_timer_t csa_timer;
   mtlk_osal_timer_t cca_timeout_timer;
+  BOOL cac_running; /* see _wv_ieee80211_update_cac() */
 };
 
 enum ww_csa_status {
@@ -2035,6 +2036,17 @@ static void _wv_ieee80211_op_tx (struct ieee80211_hw *hw,
     goto drop;
   }
 
+  /*
+   * Data frames. The firmware does the 802.11 encapsulation itself.
+   * The vendor mac80211 handed these over in the data_tx op; upstream
+   * mac80211 does it through tx with 802.3 frames once the interface
+   * has encapsulation offload; see _wv_ieee80211_op_add_interface().
+   */
+  if (info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) {
+    mtlk_df_user_data_tx(df_user, skb);
+    return;
+  }
+
   /* prevent station from sending assoc\reassoc\probe\beacon responses*/
   is_sta = mtlk_vap_is_sta(mtlk_df_get_vap_handle(mtlk_df_user_get_df(df_user)));
   if (is_sta) {
@@ -2123,13 +2135,7 @@ static int _wv_ieee80211_change_interface(struct ieee80211_hw *hw,
   return _mtlk_df_mtlk_to_linux_error_code(res);
 }
 
-static void _wv_ieee80211_op_data_tx (struct ieee80211_hw *hw,
-  struct ieee80211_vif *vif, struct sk_buff *skb)
-{
-  mtlk_df_user_data_tx(((struct wv_vif_priv *)vif->drv_priv)->df_user, skb);
-}
-
-static void _wv_ieee80211_op_stop (struct ieee80211_hw *hw)
+static void _wv_ieee80211_op_stop (struct ieee80211_hw *hw, bool suspend)
 {
   wv_mac80211_t *mac80211;
 
@@ -2154,20 +2160,6 @@ static void _wv_ieee80211_op_stop (struct ieee80211_hw *hw)
   }
 }
 
-static enum mtlk_sb_dfs_bw
-_mtlk_nl_to_mtlk_sbdfs_bw (enum nl80211_sb_dfs_bw bw)
-{
-  switch (bw) {
-  case NL80211_SB_DFS_BW_20:
-    return MTLK_SB_DFS_BW_20;
-  case NL80211_SB_DFS_BW_40:
-    return MTLK_SB_DFS_BW_40;
-  case NL80211_SB_DFS_BW_80:
-    return MTLK_SB_DFS_BW_80;
-  default:
-    return MTLK_SB_DFS_BW_NORMAL;
-  }
-}
 
 static mtlk_error_t
 _wv_activate_vif (mtlk_df_user_t *df_user)
@@ -2190,8 +2182,11 @@ _wv_activate_vif (mtlk_df_user_t *df_user)
 static const char *nl_band_to_str[] = { "2GHz", "5GHz", "60GHz", "6GHz", NULL};
 #endif
 
+static void _wv_ieee80211_update_cac (struct ieee80211_hw *hw, wv_mac80211_t *mac80211);
+static void _wv_ieee80211_end_cac_on_start_ap (struct ieee80211_hw *hw);
+
 static int
-_wv_ieee80211_op_config (struct ieee80211_hw *hw, u32 changed)
+_wv_ieee80211_op_config (struct ieee80211_hw *hw, int radio_idx, u32 changed)
 {
   struct ieee80211_conf     *conf = &hw->conf;
   struct cfg80211_chan_def  *chandef = &conf->chandef;
@@ -2279,13 +2274,9 @@ _wv_ieee80211_op_config (struct ieee80211_hw *hw, u32 changed)
     cpd.block_tx_pre = TRUE;
     cpd.block_tx_post = FALSE; /* TRUE means waiting for radars */
 
-    sb_dfs->sb_dfs_bw = _mtlk_nl_to_mtlk_sbdfs_bw(chandef->sb_dfs.sub_width);
-    if (__mtlk_is_sb_dfs_switch(sb_dfs->sb_dfs_bw)) {
-      ILOG1_SD("%s: Sub band DFS channel switch, new bandwidth %d",
-               wiphy_name(hw->wiphy), sb_dfs->sb_dfs_bw);
-      sb_dfs->center_freq = chandef->sb_dfs.center_freq;
-      sb_dfs->width = nlcw2mtlkcw(chandef->sb_dfs.width);
-    }
+    /* Upstream cfg80211 has no sub-band DFS: the bandwidth is never reduced
+     * to leave out the part hit by a radar, so sb_dfs stays zeroed. */
+    sb_dfs->sb_dfs_bw = MTLK_SB_DFS_BW_NORMAL;
 
     res = _mtlk_df_user_invoke_core(master_df, WAVE_RADIO_REQ_SET_CHAN, &clpb, &cpd, sizeof(cpd));
     res = _mtlk_df_user_process_core_retval(res, clpb, WAVE_RADIO_REQ_SET_CHAN, TRUE);
@@ -2293,6 +2284,9 @@ _wv_ieee80211_op_config (struct ieee80211_hw *hw, u32 changed)
       ELOG_S("%s: wv_ieee80211_config - error setting channel",
              wiphy_name(hw->wiphy));
   }
+
+  if (changed & IEEE80211_CONF_CHANGE_CHANNEL)
+    _wv_ieee80211_update_cac(hw, mac80211);
 
   return _mtlk_df_mtlk_to_linux_error_code(res);
 }
@@ -2584,13 +2578,9 @@ _wv_ieee80211_op_pre_channel_switch (struct ieee80211_hw *hw,
      TRUE is meant for waiting for radars, but hostapd has ensured it's switching to a safe range */
   cpd.block_tx_post = FALSE;
 
-  sb_dfs->sb_dfs_bw = _mtlk_nl_to_mtlk_sbdfs_bw(chandef->sb_dfs.sub_width);
-  if (__mtlk_is_sb_dfs_switch(sb_dfs->sb_dfs_bw)) {
-    ILOG1_SD("%s: Sub band DFS channel switch, new bandwidth %d",
-             ieee80211_vif_to_name(vif), sb_dfs->sb_dfs_bw);
-    sb_dfs->center_freq = chandef->sb_dfs.center_freq;
-    sb_dfs->width = nlcw2mtlkcw(chandef->sb_dfs.width);
-  }
+  /* Upstream cfg80211 has no sub-band DFS: the bandwidth is never reduced
+   * to leave out the part hit by a radar, so sb_dfs stays zeroed. */
+  sb_dfs->sb_dfs_bw = MTLK_SB_DFS_BW_NORMAL;
 
   /* If using debug radar simulation, we can switch to non safe (radar) range, so block_tx_post should be set */
   if (scan_support->dfs_debug_params.debug_chan &&
@@ -2636,7 +2626,8 @@ end:
 }
 
 static int _wv_ieee80211_op_post_channel_switch(struct ieee80211_hw *hw,
-                                                struct ieee80211_vif *vif)
+                                                struct ieee80211_vif *vif,
+                                                struct ieee80211_bss_conf *link_conf)
 {
   wv_mac80211_t *mac80211;
   mtlk_df_t *master_df;
@@ -2681,13 +2672,9 @@ static int _wv_ieee80211_op_post_channel_switch(struct ieee80211_hw *hw,
   sb_dfs = &cpd.chandef.sb_dfs;
   wave_radio_chandef_copy(&cpd.chandef, chandef);
   cpd.chandef.power_level = conf->power_level;
-  sb_dfs->sb_dfs_bw = _mtlk_nl_to_mtlk_sbdfs_bw(chandef->sb_dfs.sub_width);
-  if (__mtlk_is_sb_dfs_switch(sb_dfs->sb_dfs_bw)) {
-    ILOG1_SD("%s: Sub band DFS channel switch, new bandwidth %d",
-              wiphy_name(hw->wiphy), sb_dfs->sb_dfs_bw);
-    sb_dfs->center_freq = chandef->sb_dfs.center_freq;
-    sb_dfs->width = nlcw2mtlkcw(chandef->sb_dfs.width);
-  }
+  /* Upstream cfg80211 has no sub-band DFS: the bandwidth is never reduced
+   * to leave out the part hit by a radar, so sb_dfs stays zeroed. */
+  sb_dfs->sb_dfs_bw = MTLK_SB_DFS_BW_NORMAL;
 
   res = _mtlk_df_user_invoke_core(master_df, WAVE_RADIO_REQ_SET_CHAN, &clpb, &cpd, sizeof(cpd));
   res = _mtlk_df_user_process_core_retval(res, clpb, WAVE_RADIO_REQ_SET_CHAN, TRUE);
@@ -2922,6 +2909,7 @@ static void _wv_ieee80211_op_channel_switch (struct ieee80211_hw *hw,
 
 static int _wv_ieee80211_op_get_txpower (struct ieee80211_hw *hw,
                                          struct ieee80211_vif *vif,
+                                         unsigned int link_id,
                                          int *dbm)
 {
   mtlk_df_t *master_df;
@@ -3184,9 +3172,19 @@ static int _wv_ieee80211_op_add_interface (struct ieee80211_hw *hw, struct ieee8
 
   radio = wave_vap_radio_get(mtlk_df_get_vap_handle(master_df));
 
-  if (mtlk_df_user_get_ndev(mtlk_df_get_user(master_df)) == netdev_p){
-    /*trying to add master vap*/
-    wv_iface_inf->df_user = mtlk_df_get_user(master_df);
+  if (!mtlk_vap_manager_get_master_ndev_taken(wave_radio_vap_manager_get(radio))) {
+    /*
+     * The first interface to come up becomes the master VAP. Its
+     * df_user swaps the placeholder netdev it got at probe for the
+     * netdev mac80211 allocated.
+     */
+    mtlk_df_user_t *master_user = mtlk_df_get_user(master_df);
+    struct net_device *placeholder = mtlk_df_user_get_ndev(master_user);
+
+    mtlk_df_user_set_ndev(master_user, netdev_p);
+    free_netdev(placeholder);
+    mtlk_vap_manager_set_master_ndev_taken(wave_radio_vap_manager_get(radio), TRUE);
+    wv_iface_inf->df_user = master_user;
   } else {
     /* Keep trying in case scan is in progress for the current radio */
     {
@@ -3230,6 +3228,9 @@ static int _wv_ieee80211_op_add_interface (struct ieee80211_hw *hw, struct ieee8
   ASSERT(mac80211->vif_array != NULL);
   wv_iface_inf->vif = vif;
   mac80211->vif_array[wv_iface_inf->vap_index] = vif;
+
+  /* Data frames go to the firmware as 802.3 frames; see _wv_ieee80211_op_tx(). */
+  vif->offload_flags |= IEEE80211_OFFLOAD_ENCAP_ENABLED;
 
   if (vif->type == NL80211_IFTYPE_STATION) {
     /* By default bridging in client mode is not supported */
@@ -3345,6 +3346,9 @@ static void _wv_ieee80211_op_remove_interface (struct ieee80211_hw *hw, struct i
   } else {
     mtlk_clpb_t *clpb = NULL;
     int retry_counter = 0;
+    mtlk_df_user_t *master_user = mtlk_df_get_user(master_df);
+    struct net_device *placeholder;
+
     do {
       res = _mtlk_df_user_invoke_core(master_df, WAVE_CORE_REQ_DEACTIVATE, &clpb, NULL, 0);
       res = _mtlk_df_user_process_core_retval(res, clpb, WAVE_CORE_REQ_DEACTIVATE, TRUE);
@@ -3352,6 +3356,20 @@ static void _wv_ieee80211_op_remove_interface (struct ieee80211_hw *hw, struct i
       mtlk_osal_msleep(100);
       retry_counter++;
     } while ((MTLK_ERR_RETRY == res) && (retry_counter < MAX_VAP_WAIT_RETRIES) && (MTLK_ERR_FW != res));
+
+    /*
+     * mac80211 frees the netdev of the interface after this. Give the
+     * master VAP a placeholder again, so the next interface to come up
+     * can take its place; see _wv_ieee80211_op_add_interface().
+     */
+    placeholder = mtlk_df_user_alloc_master_placeholder(mtlk_df_user_get_name(master_user));
+    if (placeholder) {
+      mtlk_df_user_set_ndev(master_user, placeholder);
+      mtlk_vap_manager_set_master_ndev_taken(
+        wave_radio_vap_manager_get(wave_vap_radio_get(_vap_to_be_removed)), FALSE);
+    } else {
+      ELOG_V("Could not allocate a placeholder netdev for the master VAP");
+    }
   }
 
   ASSERT (mac80211->vif_array != NULL);
@@ -4627,6 +4645,78 @@ out:
   return _mtlk_df_mtlk_to_linux_error_code(ret);
 }
 
+/*
+ * Upstream mac80211 asks for a key's sequence counter with get_key_seq,
+ * which gets the key but not its interface. The vendor mac80211 passed
+ * the vif, and the driver needs it to reach the core that holds the
+ * counter. Remember the vif of every key the driver was given.
+ */
+#define WAVE_KEY_VIF_MAX 64
+
+static DEFINE_SPINLOCK(wave_key_vif_lock);
+static struct {
+  struct ieee80211_key_conf *key;
+  struct ieee80211_vif *vif;
+} wave_key_vif[WAVE_KEY_VIF_MAX];
+
+static void
+_wv_key_vif_remember (struct ieee80211_key_conf *key, struct ieee80211_vif *vif)
+{
+  int i, free_slot = -1;
+
+  spin_lock_bh(&wave_key_vif_lock);
+  for (i = 0; i < WAVE_KEY_VIF_MAX; i++) {
+    if (wave_key_vif[i].key == key) {
+      wave_key_vif[i].vif = vif;
+      goto out;
+    }
+    if (free_slot < 0 && !wave_key_vif[i].key)
+      free_slot = i;
+  }
+  if (free_slot >= 0) {
+    wave_key_vif[free_slot].key = key;
+    wave_key_vif[free_slot].vif = vif;
+  } else {
+    WLOG_V("No room to remember the interface of a key");
+  }
+out:
+  spin_unlock_bh(&wave_key_vif_lock);
+}
+
+static void
+_wv_key_vif_forget (struct ieee80211_key_conf *key)
+{
+  int i;
+
+  spin_lock_bh(&wave_key_vif_lock);
+  for (i = 0; i < WAVE_KEY_VIF_MAX; i++) {
+    if (wave_key_vif[i].key == key) {
+      wave_key_vif[i].key = NULL;
+      wave_key_vif[i].vif = NULL;
+    }
+  }
+  spin_unlock_bh(&wave_key_vif_lock);
+}
+
+static struct ieee80211_vif *
+_wv_key_vif_lookup (struct ieee80211_key_conf *key)
+{
+  struct ieee80211_vif *vif = NULL;
+  int i;
+
+  spin_lock_bh(&wave_key_vif_lock);
+  for (i = 0; i < WAVE_KEY_VIF_MAX; i++) {
+    if (wave_key_vif[i].key == key) {
+      vif = wave_key_vif[i].vif;
+      break;
+    }
+  }
+  spin_unlock_bh(&wave_key_vif_lock);
+  return vif;
+}
+
+static void _wv_ieee80211_set_default_key (struct ieee80211_hw *hw, struct ieee80211_vif *vif, int idx);
+
 static int _wv_ieee80211_op_set_key (struct ieee80211_hw *hw,
     enum set_key_cmd cmd,
     struct ieee80211_vif *vif,
@@ -4665,6 +4755,11 @@ static int _wv_ieee80211_op_set_key (struct ieee80211_hw *hw,
   ieee80211_get_key_rx_seq(key, 0, &seq);
 
   isBIGTK = (key->keyidx == WAVE_KEY_IDX6_BIGTK || key->keyidx == WAVE_KEY_IDX7_BIGTK);
+
+  if (cmd == SET_KEY)
+    _wv_key_vif_remember(key, vif);
+  else
+    _wv_key_vif_forget(key);
 
   switch (cmd) {
   case SET_KEY:
@@ -4904,6 +4999,16 @@ static int _wv_ieee80211_op_set_key (struct ieee80211_hw *hw,
           WAVE_CORE_REQ_SET_ENCEXT_CFG, TRUE);
     }
 
+    /*
+     * The vendor mac80211 told the driver the default multicast key
+     * with set_default_multicast_key. Upstream mac80211 keeps that to
+     * itself. hostapd installs a new group key when it is to be used,
+     * so make an AP's group key the default as it is installed.
+     */
+    if ((ret == MTLK_ERR_OK) && !pairwise && !sta && mtlk_vap_is_ap(vap_handle) &&
+        (key->keyidx < WAVE_KEY_IDX4_IGTK))
+      _wv_ieee80211_set_default_key(hw, vif, key->keyidx);
+
     break;
 
   case DISABLE_KEY:
@@ -4975,11 +5080,6 @@ static void _wv_ieee80211_op_set_default_unicast_key (struct ieee80211_hw *hw, s
   _wv_ieee80211_set_default_key(hw, vif, idx);
 }
 
-static void _wv_ieee80211_op_set_default_multicast_key (struct ieee80211_hw *hw, struct ieee80211_vif *vif, int idx)
-{
-  _wv_ieee80211_set_default_key(hw, vif, idx);
-}
-
 static void _wv_ieee80211_op_get_key_seq_by_vif (struct ieee80211_vif *vif,
     struct ieee80211_key_conf *key,
     struct ieee80211_key_seq *seq)
@@ -5036,14 +5136,30 @@ static void _wv_ieee80211_op_pre_get_key_seq_by_vif (struct ieee80211_vif *vif)
   _mtlk_df_user_process_core_retval_void(res, clpb, WAVE_CORE_REQ_GET_ENCEXT_CFG, TRUE);
 }
 
-static int _wv_ieee80211_op_set_frag_threshold (struct ieee80211_hw *hw, u32 value)
+static void _wv_ieee80211_op_get_key_seq (struct ieee80211_hw *hw,
+    struct ieee80211_key_conf *key,
+    struct ieee80211_key_seq *seq)
+{
+  struct ieee80211_vif *vif = _wv_key_vif_lookup(key);
+
+  if (!vif) {
+    WLOG_D("No interface known for key index %d", key->keyidx);
+    return;
+  }
+
+  /* The vendor mac80211 made these two calls, in this order. */
+  _wv_ieee80211_op_pre_get_key_seq_by_vif(vif);
+  _wv_ieee80211_op_get_key_seq_by_vif(vif, key, seq);
+}
+
+static int _wv_ieee80211_op_set_frag_threshold (struct ieee80211_hw *hw, int radio_idx, u32 value)
 {
   ILOG0_V("TODO: mac80211 callback _wv_ieee80211_op_set_frag_threshold");
   return LINUX_ERR_OK;
 }
 
 static int _wv_ieee80211_op_conf_tx (struct ieee80211_hw *hw,
-    struct ieee80211_vif *vif, u16 ac,
+    struct ieee80211_vif *vif, unsigned int link_id, u16 ac,
     const struct ieee80211_tx_queue_params *params)
 {
   struct wv_vif_priv *wv_iface_inf = (struct wv_vif_priv *)vif->drv_priv;
@@ -5863,9 +5979,13 @@ wv_ieee80211_setup_register (struct device *dev, wave_radio_t *radio, wv_mac8021
   ieee80211_hw_set(hw, AMPDU_AGGREGATION);
   ieee80211_hw_set(hw, HAS_RATE_CONTROL);
   ieee80211_hw_set(hw, NO_AUTO_VIF);
-  ieee80211_hw_set(hw, DATA_OFFLOAD);
-  ieee80211_hw_set(hw, SUPPORTS_VENDOR_VHT);
-  ieee80211_hw_set(hw, SUPPORTS_OP_MODE_NOTIF);
+  /*
+   * The vendor mac80211 had DATA_OFFLOAD for passing data frames
+   * through unencapsulated; upstream calls that TX encapsulation
+   * offload. Its SUPPORTS_VENDOR_VHT (VHT rates on 2.4 GHz) and
+   * SUPPORTS_OP_MODE_NOTIF have no upstream counterpart.
+   */
+  ieee80211_hw_set(hw, SUPPORTS_TX_ENCAP_OFFLOAD);
 
   /* Driver's private station information */
   hw->sta_data_size = sizeof (sta_entry);
@@ -6201,9 +6321,10 @@ wv_ieee80211_hw_get (wv_mac80211_t *mac80211)
   return mac80211->mac80211_hw;
 }
 
-static void _wv_ieee80211_op_sta_rc_update (struct ieee80211_hw *hw,
-    struct ieee80211_vif *vif, struct ieee80211_sta *sta, u32 changed)
+static void _wv_ieee80211_op_link_sta_rc_update (struct ieee80211_hw *hw,
+    struct ieee80211_vif *vif, struct ieee80211_link_sta *link_sta, u32 changed)
 {
+  struct ieee80211_sta *sta = link_sta->sta;
   struct wv_vif_priv *wv_iface_inf = (struct wv_vif_priv *)vif->drv_priv;
   mtlk_df_user_t *df_user = wv_iface_inf->df_user;
   mtlk_operating_mode_t operating_mode;
@@ -6316,7 +6437,7 @@ wv_mac80211_recover_sta_vifs (wv_mac80211_t *mac80211)
   return;
 }
 
-static int _wv_ieee80211_op_set_rts_threshold (struct ieee80211_hw *hw, u32 value)
+static int _wv_ieee80211_op_set_rts_threshold (struct ieee80211_hw *hw, int radio_idx, u32 value)
 {
   wave_radio_t *radio;
 
@@ -6671,7 +6792,8 @@ out:
 }
 
 static int _wv_ieee80211_op_start_ap (struct ieee80211_hw *hw,
-                                      struct ieee80211_vif *vif)
+                                      struct ieee80211_vif *vif,
+                                      struct ieee80211_bss_conf *link_conf)
 {
   struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
   wave_radio_t *radio = wv_ieee80211_hw_radio_get(hw);
@@ -6694,6 +6816,8 @@ static int _wv_ieee80211_op_start_ap (struct ieee80211_hw *hw,
     res = MTLK_ERR_UNKNOWN;
     goto out;
   }
+
+  _wv_ieee80211_end_cac_on_start_ap(hw);
 
   res = wave_radio_abort_and_prevent_scan(radio);
   if (MTLK_ERR_OK != res)
@@ -6751,7 +6875,8 @@ static int wave_core_trigger_whm(wave_radio_t *radio, whm_warning_id warning_id)
 }
 
 static void _wv_ieee80211_op_stop_ap (struct ieee80211_hw *hw,
-    struct ieee80211_vif *vif)
+    struct ieee80211_vif *vif,
+    struct ieee80211_bss_conf *link_conf)
 {
   struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
   wave_radio_t *radio = wv_ieee80211_hw_radio_get(hw);
@@ -6779,7 +6904,7 @@ static void _wv_ieee80211_op_stop_ap (struct ieee80211_hw *hw,
 }
 
 static int _wv_ieee80211_op_set_antenna (struct ieee80211_hw *hw,
-    u32 tx_ant, u32 rx_ant)
+    int radio_idx, u32 tx_ant, u32 rx_ant)
 {
   wave_radio_t *radio = wv_ieee80211_hw_radio_get(hw);
 
@@ -6789,7 +6914,7 @@ static int _wv_ieee80211_op_set_antenna (struct ieee80211_hw *hw,
 }
 
 static int _wv_ieee80211_op_get_antenna (struct ieee80211_hw *hw,
-    u32 *tx_ant, u32 *rx_ant)
+    int radio_idx, u32 *tx_ant, u32 *rx_ant)
 {
   wave_radio_t *radio = wv_ieee80211_hw_radio_get(hw);
 
@@ -6906,47 +7031,94 @@ _wv_ieee80211_op_driver_free_netdev_allowed (struct ieee80211_hw * hw, struct ne
   return LINUX_ERR_OK;
 }
 
-static int
-_wv_ieee80211_op_prepare_cac_start (struct ieee80211_hw *hw,
-                                    struct ieee80211_vif *vif,
-                                    u32 cac_time_ms)
+/*
+ * The firmware wants to know when a channel availability check (CAC)
+ * starts and when it ends. The vendor mac80211 had two ops for that.
+ * Upstream mac80211 runs the CAC timer itself and only tells the driver
+ * that radar detection is on for the channel, through
+ * hw->conf.radar_enabled in the config op. A CAC is running when radar
+ * detection gets enabled on a channel that is not available yet; it
+ * ends with the start of the AP (success), or with radar detection
+ * being disabled before that (abort, or radar found).
+ */
+static BOOL
+_wv_chandef_needs_cac (struct wiphy *wiphy, const struct cfg80211_chan_def *chandef)
 {
-  mtlk_error_t res = MTLK_ERR_UNKNOWN;
-  mtlk_df_t *master_df;
-  mtlk_clpb_t *clpb = NULL;
+  uint32 low_freq = freq2lowfreq(chandef->center_freq1, nlcw2mtlkcw(chandef->width));
+  uint32 high_freq = freq2highfreq(chandef->center_freq1, nlcw2mtlkcw(chandef->width));
+  uint32 freq;
 
-  RLOG_SD("%s: CAC started, cac time %i ms",
-          ieee80211_vif_to_name(vif), cac_time_ms);
+  for (freq = low_freq; freq <= high_freq; freq += 20) {
+    struct ieee80211_channel *c = ieee80211_get_channel(wiphy, freq);
 
-  master_df = __wv_ieee80211_hw_master_df_get(hw);
-  if(!master_df)
-    goto out;
+    if (c && (c->flags & IEEE80211_CHAN_RADAR) && c->dfs_state != NL80211_DFS_AVAILABLE)
+      return TRUE;
+  }
 
-  res = _mtlk_df_user_invoke_core(master_df, WAVE_RADIO_REQ_PREPARE_CAC_START, &clpb, NULL, 0);
-  _mtlk_df_user_process_core_retval_void(res, clpb, WAVE_RADIO_REQ_PREPARE_CAC_START, TRUE);
-
-out:
-  return _mtlk_df_mtlk_to_linux_error_code(res);
+  return FALSE;
 }
 
 static void
-_wv_ieee80211_op_notify_cac_finished (struct ieee80211_hw *hw,
-                                      struct ieee80211_vif *vif,
-                                      bool cac_canceled)
+_wv_ieee80211_cac_start (struct ieee80211_hw *hw)
 {
   mtlk_error_t res;
   mtlk_df_t *master_df;
   mtlk_clpb_t *clpb = NULL;
 
-  RLOG_SS("%s: CAC %s", ieee80211_vif_to_name(vif),
+  RLOG_S("%s: CAC started", wiphy_name(hw->wiphy));
+
+  master_df = __wv_ieee80211_hw_master_df_get(hw);
+  if (!master_df)
+    return;
+
+  res = _mtlk_df_user_invoke_core(master_df, WAVE_RADIO_REQ_PREPARE_CAC_START, &clpb, NULL, 0);
+  _mtlk_df_user_process_core_retval_void(res, clpb, WAVE_RADIO_REQ_PREPARE_CAC_START, TRUE);
+}
+
+static void
+_wv_ieee80211_cac_finished (struct ieee80211_hw *hw, bool cac_canceled)
+{
+  mtlk_error_t res;
+  mtlk_df_t *master_df;
+  mtlk_clpb_t *clpb = NULL;
+
+  RLOG_SS("%s: CAC %s", wiphy_name(hw->wiphy),
           cac_canceled ? "canceled" : "finished");
 
   master_df = __wv_ieee80211_hw_master_df_get(hw);
-  if(!master_df)
+  if (!master_df)
     return;
 
   res = _mtlk_df_user_invoke_core(master_df, WAVE_RADIO_REQ_NOTIFY_CAC_FINISHED, &clpb, NULL, 0);
   _mtlk_df_user_process_core_retval_void(res, clpb, WAVE_RADIO_REQ_NOTIFY_CAC_FINISHED, TRUE);
+}
+
+/* Called from the config op after a channel change; see above. */
+static void
+_wv_ieee80211_update_cac (struct ieee80211_hw *hw, wv_mac80211_t *mac80211)
+{
+  struct ieee80211_conf *conf = &hw->conf;
+
+  if (conf->radar_enabled && !mac80211->cac_running &&
+      _wv_chandef_needs_cac(hw->wiphy, &conf->chandef)) {
+    mac80211->cac_running = TRUE;
+    _wv_ieee80211_cac_start(hw);
+  } else if (!conf->radar_enabled && mac80211->cac_running) {
+    mac80211->cac_running = FALSE;
+    _wv_ieee80211_cac_finished(hw, TRUE);
+  }
+}
+
+/* Called from start_ap: an AP starting on its channel ends the CAC. */
+static void
+_wv_ieee80211_end_cac_on_start_ap (struct ieee80211_hw *hw)
+{
+  wv_mac80211_t *mac80211 = __wv_ieee80211_hw_get_mac80211(hw);
+
+  if (mac80211 && mac80211->cac_running) {
+    mac80211->cac_running = FALSE;
+    _wv_ieee80211_cac_finished(hw, FALSE);
+  }
 }
 
 static void
@@ -7193,11 +7365,26 @@ static int _wv_ieee80211_set_mac_acl (struct ieee80211_hw *hw,
   return res;
 }
 
+/*
+ * Compared with the vendor mac80211, upstream lacks these ops:
+ * data_tx (data now comes through tx, see _wv_ieee80211_op_tx),
+ * set_default_multicast_key (see _wv_ieee80211_op_set_key),
+ * get_key_seq_by_vif and pre_get_key_seq_by_vif (see
+ * _wv_ieee80211_op_get_key_seq), prepare_cac_start and
+ * notify_cac_finished (see _wv_ieee80211_update_cac),
+ * driver_alloc_netdev and driver_free_netdev_allowed (see
+ * mtlk_df_user_alloc_master_placeholder), get_connection_alive,
+ * handle_radar_debug, get_vap_stats, get_sta_by_mld_addr, set_mac_acl
+ * (hostapd filters MAC addresses itself) and set_qos_map (mac80211
+ * applies the map when it picks the queue).
+ *
+ * The driver does not use channel contexts; mac80211 emulates them.
+ */
 const struct ieee80211_ops wv_ieee80211_ops = {
   .start_ap                 = _wv_ieee80211_op_start_ap,
   .stop_ap                  = _wv_ieee80211_op_stop_ap,
   .tx                       = _wv_ieee80211_op_tx,
-  .data_tx                  = _wv_ieee80211_op_data_tx,
+  .wake_tx_queue            = ieee80211_handle_wake_tx_queue,
   .start                    = _wv_ieee80211_op_start,
   .stop                     = _wv_ieee80211_op_stop,
   .config                   = _wv_ieee80211_op_config,
@@ -7207,24 +7394,17 @@ const struct ieee80211_ops wv_ieee80211_ops = {
   .sta_state                = _wv_ieee80211_op_sta_state,
   .set_key                  = _wv_ieee80211_op_set_key,
   .set_default_unicast_key  = _wv_ieee80211_op_set_default_unicast_key,
-  .set_default_multicast_key= _wv_ieee80211_op_set_default_multicast_key,
-  .get_key_seq_by_vif       = _wv_ieee80211_op_get_key_seq_by_vif,
-  .pre_get_key_seq_by_vif   = _wv_ieee80211_op_pre_get_key_seq_by_vif,
+  .get_key_seq              = _wv_ieee80211_op_get_key_seq,
   .set_frag_threshold       = _wv_ieee80211_op_set_frag_threshold,
   .bss_info_changed         = _wv_ieee80211_op_bss_info_changed,
-  .sta_rc_update            = _wv_ieee80211_op_sta_rc_update,
+  .link_sta_rc_update       = _wv_ieee80211_op_link_sta_rc_update,
   .conf_tx                  = _wv_ieee80211_op_conf_tx,
-  .set_qos_map              = _wv_ieee80211_op_set_qos_map,
   .channel_switch           = _wv_ieee80211_op_channel_switch,
   .channel_switch_beacon    = NULL, /* AP CSA beacon is managed by firmware */
   .pre_channel_switch       = _wv_ieee80211_op_pre_channel_switch,
   .post_channel_switch      = _wv_ieee80211_op_post_channel_switch,
-#ifdef UNUSED_CODE
-  .abort_color_switch       = _wv_ieee80211_op_abort_color_switch,
-#endif /* UNUSED_CODE */
   .hw_scan                  = _wv_ieee80211_op_hw_scan,
   .cancel_hw_scan           = _wv_ieee80211_op_cancel_hw_scan,
-  .get_connection_alive     = _wv_ieee80211_op_get_connection_alive,
   .set_rts_threshold        = _wv_ieee80211_op_set_rts_threshold,
   .get_txpower              = _wv_ieee80211_op_get_txpower,
   .sta_statistics           = _wv_ieee80211_op_sta_statistics,
@@ -7234,17 +7414,13 @@ const struct ieee80211_ops wv_ieee80211_ops = {
   .get_et_strings           = _wv_ieee80211_op_get_et_strings,
   .get_antenna              = _wv_ieee80211_op_get_antenna,
   .set_antenna              = _wv_ieee80211_op_set_antenna,
-  .handle_radar_debug       = _wv_ieee80211_op_handle_radar_debug,
-  .driver_alloc_netdev      = _wv_ieee80211_op_driver_alloc_netdev,
-  .driver_free_netdev_allowed = _wv_ieee80211_op_driver_free_netdev_allowed,
-  .prepare_cac_start        = _wv_ieee80211_op_prepare_cac_start,
-  .notify_cac_finished      = _wv_ieee80211_op_notify_cac_finished,
-  .get_vap_stats            = _wv_ieee80211_op_get_vap_stats,
   .remain_on_channel        = _wv_ieee80211_remain_on_channel,
   .cancel_remain_on_channel = _wv_ieee80211_cancel_remain_on_channel,
   .change_interface         = _wv_ieee80211_change_interface,
-  .get_sta_by_mld_addr      = _wv_ieee80211_get_sta_by_mld_addr,
-  .set_mac_acl              = _wv_ieee80211_set_mac_acl,
+  .add_chanctx              = ieee80211_emulate_add_chanctx,
+  .remove_chanctx           = ieee80211_emulate_remove_chanctx,
+  .change_chanctx           = ieee80211_emulate_change_chanctx,
+  .switch_vif_chanctx       = ieee80211_emulate_switch_vif_chanctx,
 };
 
 /* Not all VIFs did CSA in time, report which did, this

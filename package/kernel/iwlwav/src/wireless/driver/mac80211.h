@@ -16,6 +16,7 @@
 
 #include <net/cfg80211.h>
 #include <net/mac80211.h>
+#include "wave_compat.h"
 #include <linux/netdevice.h>
 #include "mtlk_df_user_priv.h"
 #include "mtlk_coreui.h"

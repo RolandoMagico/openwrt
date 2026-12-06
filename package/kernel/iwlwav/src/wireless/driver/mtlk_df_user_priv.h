@@ -398,6 +398,8 @@ struct net_device *
 mtlk_df_user_get_ndev(mtlk_df_user_t *df_user);
 void
 mtlk_df_user_set_ndev(mtlk_df_user_t *df_user, struct net_device *ndev);
+struct net_device *
+mtlk_df_user_alloc_master_placeholder(const char *name);
 void
 mtlk_df_user_set_backhaul_sta(mtlk_df_user_t *df_user, sta_entry *backhaul_sta);
 sta_entry *

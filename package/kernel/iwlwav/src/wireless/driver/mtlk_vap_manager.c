@@ -477,12 +477,14 @@ mtlk_vap_manager_deallocate_vaps (mtlk_vap_manager_t *obj)
   if (mtlk_vap_manager_get_master_vap(obj, &vap_handle) == MTLK_ERR_OK) {
     df_user     = mtlk_df_get_user(mtlk_vap_get_df(vap_handle));
 
+    /*
+     * Without the vendor mac80211 the master VAP holds either its
+     * placeholder netdev, which is the driver's to free, or the netdev
+     * of an interface, which mac80211 owns and frees.
+     */
     if (!mtlk_vap_manager_get_master_ndev_taken(obj)) {
       free_netdev(mtlk_df_user_get_ndev(df_user));
       ILOG0_V("Removing master vap netdev from driver");
-    }
-    else {
-      unregister_netdev(mtlk_df_user_get_ndev(df_user));
     }
   }
 
