@@ -123,6 +123,11 @@ mtlk-objs += $(logdb-obj)
 mtlk-objs += wireless/driver/drv_info.o # should not affect the logmacro_database
 
 ccflags-y += -DLOG_LOCAL_OID=8 -DMTLK_COPYRIGHT="\"\"" -DMTLK_SOURCE_VERSION="\"$(_REVISION_VERSION)\"" -Wno-multichar
+# The vendor code trips over warnings of newer compilers, such as
+# -Wold-style-declaration, -Wenum-conversion and -Wmissing-prototypes.
+# Keep them warnings even when the kernel is built with CONFIG_WERROR.
+# What GCC treats as an error by default stays an error.
+ccflags-y += -Wno-error
 ccflags-y += -I$(src)
 ccflags-y += -I$(src)/compat
 ccflags-y += -I$(src)/wireless/driver

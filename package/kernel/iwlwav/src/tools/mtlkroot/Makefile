@@ -52,6 +52,11 @@ $(src)/logmacros.ts : $(mtlkroot-objs:%.o=$(obj)/%.o) # depends on all of the ab
 mtlkroot-objs += $(logdb-obj)
 
 ccflags-y += -DLOG_LOCAL_OID=7 -DMTLK_COPYRIGHT="\"\"" -Wno-multichar #TODO: To be fixed
+# The vendor code trips over warnings of newer compilers, such as
+# -Wold-style-declaration, -Wenum-conversion and -Wmissing-prototypes.
+# Keep them warnings even when the kernel is built with CONFIG_WERROR.
+# What GCC treats as an error by default stays an error.
+ccflags-y += -Wno-error
 ccflags-y += -I$(src)
 ccflags-y += -I$(src)/linux
 ccflags-y += -I$(src)/shared
