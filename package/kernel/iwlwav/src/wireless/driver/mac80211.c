@@ -68,6 +68,9 @@
 
 struct _wv_mac80211_t
 {
+  /* wdev of the master VAP's placeholder netdev while the master is
+   * kept as the vendor's dummy; see _wv_ieee80211_op_add_interface() */
+  struct wireless_dev master_wdev;
   BOOL registered;
   /* mtlk_vap_manager_t *vap_manager; */
   wave_radio_t        *radio;
@@ -3265,6 +3268,26 @@ static int _wv_ieee80211_op_add_interface (struct ieee80211_hw *hw, struct ieee8
     mtlk_vap_manager_set_master_ndev_taken(wave_radio_vap_manager_get(radio), TRUE);
     wv_iface_inf->df_user = master_user;
   } else {
+    /*
+     * A dummy master VAP keeps the placeholder netdev it got at probe.
+     * The driver looks up the wiphy through the master's wdev in many
+     * places (the regulatory limits on every channel change, to begin
+     * with), so give the placeholder one; it is never registered with
+     * cfg80211.
+     */
+    if (mtlk_mmb_drv_get_dummy_master() &&
+        !mtlk_vap_manager_get_master_ndev_taken(wave_radio_vap_manager_get(radio))) {
+      struct net_device *master_ndev = mtlk_df_user_get_ndev(mtlk_df_get_user(master_df));
+
+      if (master_ndev && !master_ndev->ieee80211_ptr) {
+        memset(&mac80211->master_wdev, 0, sizeof(mac80211->master_wdev));
+        mac80211->master_wdev.wiphy = hw->wiphy;
+        mac80211->master_wdev.iftype = NL80211_IFTYPE_AP;
+        mac80211->master_wdev.netdev = master_ndev;
+        master_ndev->ieee80211_ptr = &mac80211->master_wdev;
+      }
+    }
+
     /* Keep trying in case scan is in progress for the current radio */
     {
       int retry_counter = 0;
