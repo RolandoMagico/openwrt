@@ -247,7 +247,7 @@ const char* __MTLK_IFUNC wave_hw_get_dc_mode_name (mtlk_hw_t *hw);
  * Add/remove card - must be called on device addition/removal
  **************************************************************/
 mtlk_hw_api_t * __MTLK_IFUNC
-mtlk_hw_mmb_add_card (void);
+mtlk_hw_mmb_add_card (unsigned want_idx);
 
 void __MTLK_IFUNC
 mtlk_hw_mmb_remove_card(mtlk_hw_api_t *hw_api);

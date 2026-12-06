@@ -1559,7 +1559,7 @@ _mmb_drv_init (mtlk_mmb_drv_t *obj, mtlk_card_type_t hw_type)
   MTLK_INIT_TRY(mmb_drv, MTLK_OBJ_PTR(obj))
 
     MTLK_INIT_STEP_EX(mmb_drv, MMB_HW_CARD_CREATE, MTLK_OBJ_PTR(obj),
-                      mtlk_hw_mmb_add_card, (),
+                      mtlk_hw_mmb_add_card, (pci_domain_nr(obj->pdev->bus)),
                       obj->hw_api, NULL != obj->hw_api,
                       MTLK_ERR_UNKNOWN);
 

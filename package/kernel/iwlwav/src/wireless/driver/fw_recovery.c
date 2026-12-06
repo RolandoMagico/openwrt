@@ -654,7 +654,25 @@ int wave_rcvry_card_add (void *mmb_base, void *hw_ctx)
   MTLK_ASSERT(NULL != mmb_base);
   MTLK_ASSERT(NULL != hw_ctx);
 
+  /*
+   * A card whose initialisation failed keeps its entry until the PCI
+   * device is removed, but its hw_ctx has been freed. The next card can
+   * get the same address for its hw_ctx, so an entry with that hw_ctx
+   * and another mmb_base is such a leftover, not this card: drop it.
+   */
+restart:
   mtlk_osal_lock_acquire(&proc_descr->lock);
+  for (i = 0; i < MTLK_MAX_HW_ADAPTERS_SUPPORTED; i++) {
+    pcard = proc_descr->p_card[i];
+    if (pcard && (pcard->hw_ctx == hw_ctx) && (pcard->mmb_base != mmb_base)) {
+      void *stale_mmb_base = pcard->mmb_base;
+
+      mtlk_osal_lock_release(&proc_descr->lock);
+      WLOG_D("Dropping the recovery entry of a card that failed to start (card %d)", i);
+      wave_rcvry_card_cleanup(stale_mmb_base);
+      goto restart;
+    }
+  }
   for (i = 0; i < MTLK_MAX_HW_ADAPTERS_SUPPORTED; i++) {
     /* Sanity check if hw_ctx is already registered */
     pcard = proc_descr->p_card[i];

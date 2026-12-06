@@ -8077,7 +8077,7 @@ mtlk_hw_mmb_stop_mac_events (mtlk_hw_t *hw)
 }
 
 mtlk_hw_api_t * __MTLK_IFUNC
-mtlk_hw_mmb_add_card (void)
+mtlk_hw_mmb_add_card (unsigned want_idx)
 {
   mtlk_hw_t     *hw     = NULL;
   mtlk_hw_api_t *hw_api = NULL;
@@ -8109,6 +8109,17 @@ mtlk_hw_mmb_add_card (void)
 
   hw->mmb = &mtlk_mmb_obj;
 
+  /*
+   * The card index names the calibration files (cal_wlan<2 * idx>.bin,
+   * PSD<2 * idx>.bin), so it must not depend on whether another card
+   * failed before: take the slot the caller asks for if it is free.
+   */
+  if (want_idx < MTLK_ARRAY_SIZE(mtlk_mmb_obj.cards) && !mtlk_mmb_obj.cards[want_idx]) {
+    i = want_idx;
+    mtlk_mmb_obj.cards[i] = hw;
+    mtlk_mmb_obj.cards[i]->card_idx = i;
+    mtlk_mmb_obj.nof_cards++;
+  } else
   for (i = 0; i < MTLK_ARRAY_SIZE(mtlk_mmb_obj.cards); i++) {
     if (!mtlk_mmb_obj.cards[i]) {
       mtlk_mmb_obj.cards[i] = hw;
