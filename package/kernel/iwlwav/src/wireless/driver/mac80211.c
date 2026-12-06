@@ -2055,6 +2055,32 @@ static void _wv_ieee80211_op_tx (struct ieee80211_hw *hw,
     }
   }
 
+  /*
+   * Data frames that mac80211 hands over in 802.11 format although the
+   * interface has encapsulation offload. The firmware
+   * takes data only as 802.3 frames on the data path, and the
+   * management path drops them, so convert them back, as for EAPOL
+   * below.
+   */
+  if (ieee80211_is_data(hdr->frame_control) &&
+      !ieee80211_is_nullfunc(hdr->frame_control) &&
+      !ieee80211_is_qos_nullfunc(hdr->frame_control) &&
+      !(info->control.flags & IEEE80211_TX_CTRL_PORT_CTRL_PROTO)) {
+    enum nl80211_iftype type = (NL80211_IFTYPE_AP == vif->type) ?
+                               NL80211_IFTYPE_STATION : NL80211_IFTYPE_AP;
+    static BOOL reported;
+
+    if (!reported) {
+      reported = TRUE;
+      WLOG_D("802.11 data frame on the tx path (frame control 0x%04x), converting it to 802.3",
+             le16_to_cpu(hdr->frame_control));
+    }
+    if (ieee80211_data_to_8023(skb, vif->addr, type))
+      goto drop;
+    mtlk_df_user_data_tx(df_user, skb);
+    return;
+  }
+
   in_chan = ieee80211_frequency_to_channel(channel->center_freq);
   memset(&mtp, 0, sizeof(mtp));
 
