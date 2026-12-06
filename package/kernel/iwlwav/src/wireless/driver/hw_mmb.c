@@ -861,9 +861,47 @@ _mtlk_mmb_notify_firmware(mtlk_hw_t *hw,
   return MTLK_ERR_OK;
 }
 
+/*
+ * TX flow control towards mac80211. The vendor mac80211 handed data
+ * frames to the driver in its data_tx op and stopped feeding the
+ * interface itself; upstream mac80211 knows nothing of the TX
+ * descriptors, so once all of them were in flight every further frame
+ * was dropped ("packets dropped due to msg buffer overrun (SW path)"),
+ * and TCP backed off. That happened wherever the air was slower than
+ * the wire, a third of all frames on 2.4 GHz. Stop the mac80211 queues
+ * of the card's radios when few descriptors are left, and wake them
+ * once a quarter of the ring is free again.
+ */
+#define MTLK_MMB_TX_STOP_THRESHOLD  64
+
+static void
+_mtlk_mmb_tx_flow_control(mtlk_hw_t *hw, BOOL stop)
+{
+  wave_radio_descr_t *radio_descr = hw->radio_descr;
+  unsigned i;
+
+  if (!radio_descr)
+    return;
+  for (i = 0; i < radio_descr->num_radios; i++) {
+    wave_radio_t *radio = wave_radio_descr_wave_radio_get(radio_descr, i);
+    struct ieee80211_hw *ieee_hw;
+
+    if (!radio || !wave_radio_mac80211_get(radio))
+      continue;
+    ieee_hw = wave_radio_ieee80211_hw_get(radio);
+    if (!ieee_hw)
+      continue;
+    if (stop)
+      ieee80211_stop_queues(ieee_hw);
+    else
+      ieee80211_wake_queues(ieee_hw);
+  }
+}
+
 static mtlk_hw_data_req_mirror_t *
 _mtlk_mmb_get_msg_from_data_pool(mtlk_hw_t *hw, mtlk_vap_handle_t vap_handle)
 {
+  BOOL stop = FALSE;
   mtlk_hw_data_req_mirror_t *data_req = NULL;
   uint32 nof_used_bds;
 
@@ -885,9 +923,17 @@ _mtlk_mmb_get_msg_from_data_pool(mtlk_hw_t *hw, mtlk_vap_handle_t vap_handle)
 
       /* add to the "used" list */
       mtlk_dlist_push_back(&hw->tx.bdr_data.used_list, &data_req->hdr.list_entry);
+
+      if (!hw->tx.queues_stopped && hw->tx.nof_free_bds < MTLK_MMB_TX_STOP_THRESHOLD) {
+        hw->tx.queues_stopped = TRUE;
+        stop = TRUE;
+      }
     }
   }
   mtlk_osal_lock_release(&hw->tx.bdr_data.lock);
+
+  if (stop)
+    _mtlk_mmb_tx_flow_control(hw, TRUE);
 
   ILOG4_PD("got msg %p, %d free msgs", data_req, hw->tx.nof_free_bds);
 
@@ -898,6 +944,8 @@ static int
 _mtlk_mmb_free_sent_msg_to_data_pool(mtlk_hw_t                 *hw,
                                      mtlk_hw_data_req_mirror_t *data_req)
 {
+  BOOL wake = FALSE;
+
   mtlk_osal_lock_acquire(&hw->tx.bdr_data.lock);
   /* remove from the "used" list */
   mtlk_dlist_remove(&hw->tx.bdr_data.used_list,
@@ -906,7 +954,14 @@ _mtlk_mmb_free_sent_msg_to_data_pool(mtlk_hw_t                 *hw,
   mtlk_dlist_push_back(&hw->tx.bdr_data.free_list,
                        &data_req->hdr.list_entry);
   hw->tx.nof_free_bds++;
+  if (hw->tx.queues_stopped && hw->tx.nof_free_bds >= hw->tx.bdr_data.basic.nof_bds / 4) {
+    hw->tx.queues_stopped = FALSE;
+    wake = TRUE;
+  }
   mtlk_osal_lock_release(&hw->tx.bdr_data.lock);
+
+  if (wake)
+    _mtlk_mmb_tx_flow_control(hw, FALSE);
 
   ILOG4_DD("%u msg freed, %u free msgs", data_req->hdr.index, hw->tx.nof_free_bds);
 
@@ -4488,6 +4543,10 @@ _mtlk_mmb_recover_data_req_bdr(mtlk_hw_t *hw)
 
   hw->tx.nof_free_bds = hw->tx.ring.size;
   hw->tx.max_used_bds = 0;
+  if (hw->tx.queues_stopped) {
+    hw->tx.queues_stopped = FALSE;
+    _mtlk_mmb_tx_flow_control(hw, FALSE);
+  }
 
   return res;
 
@@ -4536,6 +4595,7 @@ _mtlk_mmb_prepare_data_req_bdr(mtlk_hw_t *hw)
 
   hw->tx.nof_free_bds = hw->tx.ring.size;
   hw->tx.max_used_bds = 0;
+  hw->tx.queues_stopped = FALSE;
   hw->flags |= HW_FLAGS_PREPARED_DATA_REQ_BDR;
   return res;
 

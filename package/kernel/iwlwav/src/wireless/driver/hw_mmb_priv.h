@@ -492,6 +492,7 @@ struct mtlk_tx
   mtlk_mmb_advanced_bdr_t bdr_data;      /* Tx Data BDs */
   uint32                  nof_free_bds;  /* Number of free REQ BD descriptors */
   uint32                  max_used_bds;  /* Maximal number of used REQ BD descriptors */
+  BOOL                    queues_stopped; /* mac80211 queues stopped, see _mtlk_mmb_tx_flow_control() */
   mtlk_ring_buffer        ring;          /* TX ring data */
 #ifdef MTLK_DEBUG
   uint32                  max_received_cfm;      /* max received cfm for packets within one tasklet */
