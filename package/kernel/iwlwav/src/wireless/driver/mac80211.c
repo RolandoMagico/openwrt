@@ -5408,14 +5408,16 @@ static int _wv_ieee80211_op_get_connection_alive (struct ieee80211_hw *hw,
  * master VAP has had a UM_BSS_SET_BSS_REQ (rates, ERP, WMM) before the
  * first real BSS gets one. The firmware relies on that: a SET_BSS for a
  * VAP of its own while the master VAP has none asserts it (GroupID 14,
- * FileID 2, Line 752). With the dummy started by the driver, send the
- * master the same BSS parameters as the first real BSS, first.
+ * FileID 2, Line 752). With the dummy started by the driver, give the
+ * master the BSS parameters of the first real BSS when that one starts,
+ * right after the master itself (the request is ignored for a VAP that
+ * is not up yet, so it cannot be done any earlier).
  */
 static mtlk_error_t
-_wv_dummy_master_set_bss (wv_mac80211_t *mac80211, mtlk_df_t *master_df,
-                          const struct mtlk_sta_bss_change_parameters *real)
+_wv_dummy_master_set_bss (struct ieee80211_hw *hw, wv_mac80211_t *mac80211,
+                          mtlk_df_t *master_df, struct ieee80211_vif *vif)
 {
-  struct mtlk_sta_bss_change_parameters params = *real;
+  struct mtlk_sta_bss_change_parameters params;
   mtlk_vap_handle_t master_vap = mtlk_df_get_vap_handle(master_df);
   mtlk_clpb_t *clpb = NULL;
   mtlk_error_t res;
@@ -5424,11 +5426,14 @@ _wv_dummy_master_set_bss (wv_mac80211_t *mac80211, mtlk_df_t *master_df,
   if (mac80211->master_bss_set)
     return MTLK_ERR_OK;
 
+  memset(&params, 0, sizeof(params));
   params.vif_name = mtlk_df_user_get_name(mtlk_df_get_user(master_df));
+  params.bands = hw->wiphy->bands;
   params.core = mtlk_vap_get_core(master_vap);
+  params.info = &vif->bss_conf;
   params.vap_index = mtlk_vap_get_id(master_vap);
-  params.changed |= BSS_CHANGED_ERP_CTS_PROT | BSS_CHANGED_ERP_PREAMBLE |
-                    BSS_CHANGED_ERP_SLOT | BSS_CHANGED_BASIC_RATES;
+  params.changed = BSS_CHANGED_ERP_CTS_PROT | BSS_CHANGED_ERP_PREAMBLE |
+                   BSS_CHANGED_ERP_SLOT | BSS_CHANGED_BASIC_RATES;
 
   ILOG0_S("%s: setting the BSS of the dummy master VAP", params.vif_name);
   do {
@@ -5552,10 +5557,6 @@ static void _wv_ieee80211_op_bss_info_changed (struct ieee80211_hw *hw,
   bss_change_params.color_switchtime = 0;
   bss_change_params.color_change_cntdown = 0;
   bss_change_params.he_oper_color_offset_beacon = 0;
-
-  if (mtlk_mmb_drv_get_dummy_master() && !mtlk_vap_is_master(vap_handle) &&
-      MTLK_ERR_OK != _wv_dummy_master_set_bss(mac80211, master_df, &bss_change_params))
-    return;
 
   /* Keep trying in case scan is in progress for the current radio */
   {
@@ -7025,6 +7026,9 @@ static int _wv_ieee80211_op_start_ap (struct ieee80211_hw *hw,
   if (mtlk_mmb_drv_get_dummy_master() &&
       !mtlk_vap_is_master(mtlk_df_get_vap_handle(mtlk_df_user_get_df(df_user)))) {
     res = _wv_dummy_master_start(wave_radio_df_get(radio));
+    if (MTLK_ERR_OK == res)
+      res = _wv_dummy_master_set_bss(hw, __wv_ieee80211_hw_get_mac80211(hw),
+                                     wave_radio_df_get(radio), vif);
     if (MTLK_ERR_OK != res) {
       ELOG_SD("%s: starting the dummy master VAP failed, res=%d",
               ieee80211_vif_to_name(vif), res);
