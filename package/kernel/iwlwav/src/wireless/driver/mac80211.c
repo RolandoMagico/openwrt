@@ -4457,11 +4457,9 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
      * adding it, and the driver had the firmware allocate a SID for it
      * (AID = SID + 1). Upstream hostapd picks the AID itself, so the
      * SID was never allocated and the firmware asserted on the
-     * UM_MAN_STA_ADD_REQ. Allocate it here instead. The firmware hands
-     * out the lowest free SID and hostapd the lowest free AID, so the
-     * two normally still match; when they do not, the TIM the firmware
-     * builds does not show the station's AID, and a station in power
-     * save can miss its buffered frames.
+     * UM_MAN_STA_ADD_REQ. Allocate it here instead. The AID and the SID
+     * need not match: UM_MAN_STA_ADD_REQ carries hostapd's AID on its
+     * own (u16AID, see _mtlk_core_ap_add_sta_req()).
      */
     u16 fw_sid;
 
@@ -4473,8 +4471,7 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
     }
     sid_requested = TRUE;
     if ((u16)(fw_sid + 1 + mbssid_aid_offset[mbssid_aid_offset_idx]) != sta->aid)
-      WLOG_DD("Station AID %u does not match firmware SID %u",
-              sta->aid, fw_sid);
+      ILOG1_DD("Station AID %u, firmware SID %u", sta->aid, fw_sid);
     sta_info_p->sid = fw_sid;
 #ifdef MTLK_WAVE_700
     if (mtlk_hw_type_is_gen7(mtlk_vap_get_hw(vap_handle))) {
