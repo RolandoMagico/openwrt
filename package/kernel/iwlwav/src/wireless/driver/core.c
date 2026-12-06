@@ -71,6 +71,7 @@
 
 
 #if 1
+#include <linux/if_arp.h>
 #include <avm/net_trace/net_trace.h>
 #include "avm_wlan_sniffer.h"
 #endif
@@ -1098,7 +1099,7 @@ _mtlk_core_ap_disconnect_sta_blocked(struct nic *nic, struct ieee80211_sta * mac
   mtlk_sta_set_packets_filter(sta, MTLK_PCKT_FLTR_DISCARD_ALL);
   sid = mtlk_sta_get_sid(sta);
 #ifdef MTLK_WAVE_700
-  if (mac80211_sta->ml_sta_info.is_ml)
+  if (wave_sta_is_mld(mac80211_sta))
     skip_stop_traffic = TRUE;
 #endif
   if (!skip_stop_traffic) {
@@ -1432,7 +1433,6 @@ mtlk_core_handle_tx_data (mtlk_vap_handle_t vap_handle, mtlk_nbuf_t *nbuf)
 #if 1
     if (unlikely((nbuf->len > ETH_FRAME_LEN) || (nbuf->len > nbuf->dev->mtu+ETH_HLEN))) {
       printk("%s:%d: dev=%s to=%pM from=%pM proto=0x%hx\n", __func__, __LINE__, nbuf->dev->name, ether_header->h_dest, ether_header->h_source, ntohs(ether_header->h_proto));
-      printk("%s:%d: dw0=0x%x dw1=0x%x dw2=0x%x dw3=0x%x\n", __func__, __LINE__, nbuf->DW0, nbuf->DW1, nbuf->DW2, nbuf->DW3);
       printk("%s:%d: nbuf->len=%d mtu=%d\n", __func__, __LINE__, nbuf->len, nbuf->dev->mtu);
       mtlk_dump(0,nbuf->data,nbuf->len,"nbuf->data: ");
       mtlk_dump(0,nbuf->cb,sizeof(nbuf->cb),"nbuf->cb: ");
@@ -3701,8 +3701,8 @@ _mtlk_core_mgmt_tx (mtlk_handle_t hcore, const void* data, uint32 data_size)
       if (mtlk_hw_type_is_gen7(mtlk_vap_get_hw(core->vap_handle))) {
         mac80211_sta = wv_sta_entry_get_mac80211_sta(sta);
         vif = wave_vap_get_vif(core->vap_handle);
-        if (mac80211_sta->ml_sta_info.is_ml) {
-          wave_memcpy(ether_header->h_dest, IEEE_ADDR_LEN, mac80211_sta->ml_sta_info.mld_mac, IEEE_ADDR_LEN);
+        if (wave_sta_is_mld(mac80211_sta)) {
+          wave_memcpy(ether_header->h_dest, IEEE_ADDR_LEN, wave_sta_mld_addr(mac80211_sta), IEEE_ADDR_LEN);
         }
         if (MTLK_CORE_PDB_GET_INT(core, PARAM_DB_CORE_MLD_ID) != 0xFF) {
           wave_pdb_get_mac(param_db_core, PARAM_DB_CORE_AP_MLD_MAC, &ether_header->h_source);
@@ -3826,7 +3826,7 @@ int mtlk_handle_eapol(mtlk_vap_handle_t vap_handle, void *data, int data_len)
     addr = mtlk_sta_get_addr(sta);
     wave_memcpy(ether_header->h_source, sizeof(ether_header->h_source), addr, IEEE_ADDR_LEN);
     mac80211_sta = wv_sta_entry_get_mac80211_sta(sta);
-    if (mac80211_sta->ml_sta_info.is_ml && vif != NULL)
+    if (wave_sta_is_mld(mac80211_sta) && vif != NULL)
       wave_memcpy(ether_header->h_dest, sizeof(ether_header->h_dest), vif->addr, IEEE_ADDR_LEN);
     /* If WDS WPS station sent EAPOL not to us, discard. */
     if (MTLK_BFIELD_GET(sta->info.flags, STA_FLAGS_WDS_WPA)) {
@@ -9769,7 +9769,7 @@ _mtlk_core_ap_add_sta_req (struct nic *nic,
   MTLK_BFIELD_SET(u8FlagsExt, STA_ADD_FLAGS_EXT_IS_HE, MTLK_BFIELD_GET(info->flags, STA_FLAGS_11ax));
   MTLK_BFIELD_SET(u8FlagsExt, STA_ADD_FLAGS_EXT_PBAC, MTLK_BFIELD_GET(info->flags, STA_FLAGS_PBAC));
 
-  if (mac80211_sta->ml_sta_info.is_ml)
+  if (wave_sta_is_mld(mac80211_sta))
      MTLK_BFIELD_SET(u8FlagsExt, STA_ADD_FLAGS_EXT_ML_STA, 1);
 
   psUmiStaAdd->u8FlagsExt = u8FlagsExt;

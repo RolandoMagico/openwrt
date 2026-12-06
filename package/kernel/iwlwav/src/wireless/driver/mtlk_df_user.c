@@ -7241,7 +7241,7 @@ mtlk_df_ui_indicate_rx_data(mtlk_df_t *df, mtlk_nbuf_t *nbuf)
 #endif /* MTLK_USE_PUMA6_UDMA */
 
 
-#if 1
+#if defined(CONFIG_AVM_PA)
   if (likely(avm_pa_dev_pid_receive(AVM_PA_DEVINFO(nbuf->dev), nbuf) == AVM_PA_RX_ACCELERATED)) {
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4,11,0)
       df_user->ndev->last_rx = jiffies;

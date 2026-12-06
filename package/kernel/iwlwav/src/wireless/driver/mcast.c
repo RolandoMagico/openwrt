@@ -753,14 +753,14 @@ mtlk_mc_transmit (mtlk_core_t* nic, mtlk_core_handle_tx_data_t *tx_data, uint32 
     if (sta) {
       do {
         mac80211_sta = wv_sta_entry_get_mac80211_sta(sta);
-        if (mac80211_sta->ml_sta_info.is_ml) {
+        if (wave_sta_is_mld(mac80211_sta)) {
           if (sta->info.MainVapId != mtlk_vap_get_id_fw(nic->vap_handle)) {
             ILOG2_DD("Multilink : mainvapid is not match to vapid %d : %d ",
                                     sta->info.MainVapId, mtlk_vap_get_id_fw(nic->vap_handle));
             sta = mtlk_stadb_iterate_next(&iter);
             continue;
           }
-          tmp_mac =  mac80211_sta->ml_sta_info.mld_mac;
+          tmp_mac =  wave_sta_mld_addr(mac80211_sta);
         }
 	else
           tmp_mac = (uint8 *)mtlk_sta_get_addr(sta);
@@ -825,7 +825,7 @@ mtlk_mc_transmit (mtlk_core_t* nic, mtlk_core_handle_tx_data_t *tx_data, uint32 
           wds_sta_num++;
 
           mac80211_sta = wv_sta_entry_get_mac80211_sta(sta);
-          if (mac80211_sta->ml_sta_info.is_ml) {
+          if (wave_sta_is_mld(mac80211_sta)) {
             if (sta->info.MainVapId != mtlk_vap_get_id_fw(nic->vap_handle)) {
               ILOG2_DD("Multilink : mainvapid is not match to vapid %d : %d ", sta->info.MainVapId, mtlk_vap_get_id_fw(nic->vap_handle));
               sta = mtlk_stadb_iterate_next(&iter);

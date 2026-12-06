@@ -59,6 +59,7 @@ ccflags-y += -I$(abs_top)/wireless/driver
 ccflags-y += -I$(abs_top)/wireless/shared_iwlwav-tools
 ccflags-y += -I$(abs_top)/wireless/shared_mbss_mac
 ccflags-y += -I$(abs_top)
+ccflags-y += -I$(abs_top)/compat
 
 obj ?= $(shell pwd)
 

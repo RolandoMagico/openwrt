@@ -414,7 +414,7 @@ _wave_get_beacon_data_length(beacon_template_t *tmpl, int *part1_len, int *part2
           ILOG1_D("CSA debug: received extension WLAN_EID_MAX_CHAN_SW_TIME_EXT %d", ie[WLAN_EID_EXTENSION_ID_OFFSET]);
         }
       /* Check if ML IE is present and if PER STA Profile exists inside the ML IE */
-      } else if (ie[WLAN_EID_EXTENSION_ID_OFFSET] == WLAN_EID_EXT_MULTILINK) {
+      } else if (ie[WLAN_EID_EXTENSION_ID_OFFSET] == WLAN_EID_EXT_EHT_MULTI_LINK) {
         last_part_len = _wave_parse_update_multilink_ie_length(ie, ie_len, part6_len, part7_len);
       } else {
         *last_part_len += ie_len;

@@ -2084,7 +2084,7 @@ mtlk_core_find_max_sta_rate (struct nic *nic, sta_entry *sta, struct ieee80211_s
     /* TBD: BITRATE_MCS32 for BPSK */
 
     for (i = 3; i >= 0; i--) { /* we support max 4 nss */
-      uint8 rx_mask = mac80211_sta->ht_cap.mcs.rx_mask[i];
+      uint8 rx_mask = mac80211_sta->deflink.ht_cap.mcs.rx_mask[i];
       if (rx_mask) {
         ht_nss = i + 1;
         for (y = 7; y >= 0; y--) {
@@ -2097,7 +2097,7 @@ mtlk_core_find_max_sta_rate (struct nic *nic, sta_entry *sta, struct ieee80211_s
       }
     }
 
-    ht_cap = mac80211_sta->ht_cap.cap;
+    ht_cap = mac80211_sta->deflink.ht_cap.cap;
     if ((ht_cap & IEEE80211_HT_CAP_SUP_WIDTH_20_40) &&
           !(ht_cap & IEEE80211_HT_CAP_40MHZ_INTOLERANT)) {
       ht_bw = IEEE80211_STA_RX_BW_40;
@@ -2135,7 +2135,7 @@ mtlk_core_find_max_sta_rate (struct nic *nic, sta_entry *sta, struct ieee80211_s
     uint32 vht_max_phy_rate = 0;
     uint32 vht_1ss_phy_rate = 0;
 
-    vht_tx_mcs_map = WLAN_TO_HOST16(mac80211_sta->vht_cap.vht_mcs.rx_mcs_map);
+    vht_tx_mcs_map = WLAN_TO_HOST16(mac80211_sta->deflink.vht_cap.vht_mcs.rx_mcs_map);
     for (vht_nss = 8; vht_nss > 0; vht_nss--) {
       vht_mcs = ((vht_tx_mcs_map >> (2 * (vht_nss - 1))) & 3);
       if (vht_mcs != IEEE80211_VHT_MCS_NOT_SUPPORTED)
@@ -2149,7 +2149,7 @@ mtlk_core_find_max_sta_rate (struct nic *nic, sta_entry *sta, struct ieee80211_s
       uint32 mcs_1ss, mcs_max;
 
       vht_mcs = 7 + vht_mcs;
-      vht_cap = mac80211_sta->vht_cap.cap;
+      vht_cap = mac80211_sta->deflink.vht_cap.cap;
 
       /* For 2.4 GHz and 5 GHz bands up to 40 MHz bandwidth, take bw and scp from HT IE's */
       if (width < CW_80) {
@@ -2207,7 +2207,7 @@ mtlk_core_find_max_sta_rate (struct nic *nic, sta_entry *sta, struct ieee80211_s
     uint32 he_bw= IEEE80211_STA_RX_BW_20;
     uint32 he_scp = 0;
 
-    he_phy_cap_info = mac80211_sta->he_cap.he_cap_elem.phy_cap_info;
+    he_phy_cap_info = mac80211_sta->deflink.he_cap.he_cap_elem.phy_cap_info;
 
     if (!gi_and_ltf.isAuto)
       he_scp = gi_and_ltf.ltfAndGi;
@@ -2226,7 +2226,7 @@ mtlk_core_find_max_sta_rate (struct nic *nic, sta_entry *sta, struct ieee80211_s
     }
 
     /* Process <= 80 MHz BW */
-    he_tx_mcs_map = WLAN_TO_HOST16(mac80211_sta->he_cap.he_mcs_nss_supp.rx_mcs_80);
+    he_tx_mcs_map = WLAN_TO_HOST16(mac80211_sta->deflink.he_cap.he_mcs_nss_supp.rx_mcs_80);
     for (he_nss = 8; he_nss > 0; he_nss--) {
       he_mcs = ((he_tx_mcs_map >> (2 * (he_nss - 1))) & 3);
        if (he_mcs != IEEE80211_HE_MCS_NOT_SUPPORTED)
@@ -2259,7 +2259,7 @@ mtlk_core_find_max_sta_rate (struct nic *nic, sta_entry *sta, struct ieee80211_s
         he_mcs = 0;
         he_nss = 0;
 
-        he_tx_mcs_map = WLAN_TO_HOST16(mac80211_sta->he_cap.he_mcs_nss_supp.rx_mcs_160);
+        he_tx_mcs_map = WLAN_TO_HOST16(mac80211_sta->deflink.he_cap.he_mcs_nss_supp.rx_mcs_160);
         for (he_nss = 8; he_nss > 0; he_nss--) {
           he_mcs = ((he_tx_mcs_map >> (2 * (he_nss - 1))) & 3);
           if (he_mcs != IEEE80211_HE_MCS_NOT_SUPPORTED)

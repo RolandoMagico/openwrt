@@ -539,7 +539,7 @@ int mtlk_handle_bar(mtlk_handle_t context,
 #define WLAN_ELEM_ID_EXTENSION_LEN                      1
 #ifdef MTLK_WAVE_700
 #define WLAN_EID_EHT_OPER_EXT                           WLAN_EID_EXT_EHT_OPERATION
-#define WLAN_EID_MULTILINK_EXT                          WLAN_EID_EXT_MULTILINK
+#define WLAN_EID_MULTILINK_EXT                          WLAN_EID_EXT_EHT_MULTI_LINK
 #define WLAN_EID_EHT_CAP_EXT                            WLAN_EID_EXT_EHT_CAPABILITY
 #endif
 

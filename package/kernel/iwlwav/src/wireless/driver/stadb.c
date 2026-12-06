@@ -452,9 +452,9 @@ _mtlk_sta_get_peer_capabilities(const sta_entry* sta, mtlk_wssa_drv_peer_capabil
    * IEEE Std 802.11-2012 -- 8.4.2.58.2 HT Capabilities Info field */
   rcu_read_lock();
   mac80211_sta = wv_sta_entry_get_mac80211_sta(sta);
-  if (mac80211_sta->ht_cap.ht_supported && memcmp(zero_rx_mask, mac80211_sta->ht_cap.mcs.rx_mask,
+  if (mac80211_sta->deflink.ht_cap.ht_supported && memcmp(zero_rx_mask, mac80211_sta->deflink.ht_cap.mcs.rx_mask,
      sizeof(zero_rx_mask)) != 0){
-	  ht_capabilities_info   = MAC_TO_HOST16(mac80211_sta->ht_cap.cap);
+	  ht_capabilities_info   = MAC_TO_HOST16(mac80211_sta->deflink.ht_cap.cap);
   }
   rcu_read_unlock();
   capabilities->LDPCSupported         = MTLK_BFIELD_GET(ht_capabilities_info, MTLK_STA_HTCAP_LDPC_SUPPORTED);
@@ -1342,8 +1342,8 @@ mtlk_stadb_add_sta (sta_db *stadb, sta_entry * sta, sta_info *info_cfg)
   if (h == NULL) {
     ++stadb->hash_cnt;
     mac80211_sta = wv_sta_entry_get_mac80211_sta(sta);
-    if (mac80211_sta->ml_sta_info.is_ml) {
-      const IEEE_ADDR *mld_addr = (const IEEE_ADDR *)mac80211_sta->ml_sta_info.mld_mac;
+    if (wave_sta_is_mld(mac80211_sta)) {
+      const IEEE_ADDR *mld_addr = (const IEEE_ADDR *)wave_sta_mld_addr(mac80211_sta);
       h1 =  mtlk_hash_insert_ieee_addr(&stadb->mlhash, mld_addr, &sta->hMLentry);
       if (h1 == NULL)
         ++stadb->mlhash_cnt;
@@ -1400,7 +1400,7 @@ mtlk_stadb_remove_sta (sta_db* stadb, sta_entry *sta)
   mtlk_hash_remove_ieee_addr(&stadb->hash, &sta->hentry);
 
   mac80211_sta = wv_sta_entry_get_mac80211_sta(sta);
-  if (mac80211_sta->ml_sta_info.is_ml) {
+  if (wave_sta_is_mld(mac80211_sta)) {
     mtlk_hash_remove_ieee_addr(&stadb->mlhash, &sta->hMLentry);
     --stadb->mlhash_cnt;
   }

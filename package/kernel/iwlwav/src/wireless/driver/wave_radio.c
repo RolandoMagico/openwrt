@@ -21,8 +21,6 @@
 #include <net/cfg80211.h>
 #include <net/mac80211.h>
 #ifndef CPTCFG_IWLWAV_X86_HOST_PC
-#include <../net/wireless/core.h>
-#include <../net/wireless/nl80211.h>
 #endif
 
 #include "mtlk_coreui.h"

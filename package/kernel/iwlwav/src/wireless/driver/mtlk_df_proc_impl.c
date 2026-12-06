@@ -191,7 +191,7 @@ static int
 _mtlk_df_proc_open(struct inode *inode,
                    struct file *file)
 {
-  file->private_data = PDE_DATA(inode);
+  file->private_data = pde_data(inode);
 
   return 0;
 }
@@ -434,7 +434,7 @@ _seq_open_size(struct file *file, struct mtlk_seq_ops *ops, unsigned size)
 static int
 _mtlk_df_proc_seq_entry_open_ops(struct inode *inode, struct file *file)
 {
-  struct mtlk_seq_ops   *ops = PDE_DATA(inode);
+  struct mtlk_seq_ops   *ops = pde_data(inode);
   unsigned size;
 
   size = ops->data_size;
@@ -459,7 +459,7 @@ _mtlk_df_proc_seq_entry_open_ops(struct inode *inode, struct file *file)
 static int
 _mtlk_df_proc_seq_entry_release_ops(struct inode *inode, struct file *file)
 {
-  struct mtlk_seq_ops *ops = PDE_DATA(inode);
+  struct mtlk_seq_ops *ops = pde_data(inode);
 
   /* release semaphore acquired in the .open function */
   up(&ops->sem);

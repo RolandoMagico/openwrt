@@ -16,7 +16,6 @@
 #include <net/cfg80211.h>
 #include <net/mac80211.h>
 #ifndef CPTCFG_IWLWAV_X86_HOST_PC
-#include <../net/wireless/core.h>
 #endif
 #include <linux/netdevice.h>
 
@@ -4354,27 +4353,27 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
   MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_MFP, sta->mfp ? 1 : 0);
   MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_WMM, sta->wme ? 1 : 0);
 
-  if (sta->ht_cap.ht_supported) {
-    if(memcmp(zero_rx_mask, sta->ht_cap.mcs.rx_mask,
+  if (sta->deflink.ht_cap.ht_supported) {
+    if(memcmp(zero_rx_mask, sta->deflink.ht_cap.mcs.rx_mask,
         sizeof(zero_rx_mask)) != 0) {
       sta_info_p->ampdu_param =
-          sta->ht_cap.ampdu_density << 2 | sta->ht_cap.ampdu_factor;
-      sta_info_p->tx_bf_cap_info = sta->ht_cap.tx_BF_cap_info;
+          sta->deflink.ht_cap.ampdu_density << 2 | sta->deflink.ht_cap.ampdu_factor;
+      sta_info_p->tx_bf_cap_info = sta->deflink.ht_cap.tx_BF_cap_info;
       MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_11n, 1);
       MTLK_BIT_SET(sta_info_p->sta_net_modes, MTLK_WSSA_11N_SUPPORTED, 1);
     }
   }
 
-  if (sta->vht_cap.vht_supported) {
-    if(memcmp(&zero_vht_info, &sta->vht_cap.vht_mcs,
+  if (sta->deflink.vht_cap.vht_supported) {
+    if(memcmp(&zero_vht_info, &sta->deflink.vht_cap.vht_mcs,
         sizeof(zero_vht_info)) != 0) {
       MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_11ac, 1);
       MTLK_BIT_SET(sta_info_p->sta_net_modes, MTLK_WSSA_11AC_SUPPORTED, 1);
     }
   }
 
-  if (sta->he_cap.has_he) {
-    if (wv_negotiate_sta_he_cap(df_user, hw, vif, &sta->he_cap)) {
+  if (sta->deflink.he_cap.has_he) {
+    if (wv_negotiate_sta_he_cap(df_user, hw, vif, &sta->deflink.he_cap)) {
         res = MTLK_ERR_PARAMS;
         goto out;
     }
@@ -4383,7 +4382,7 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
     MTLK_BIT_SET(sta_info_p->sta_net_modes, MTLK_WSSA_11AX_SUPPORTED, 1);
    /* Set the flag corresponding to HE 6GHZ Band Capabilities.    *
     * Any negotiation with HW capabilities is done in the Hostapd */
-    if (!sta->vht_cap.vht_supported)
+    if (!sta->deflink.vht_cap.vht_supported)
       MTLK_BFIELD_SET(sta_info_p->flags, STA_FLAGS_11ax_6ghz, 1);
   }
 
@@ -6217,14 +6216,14 @@ static void _wv_ieee80211_op_sta_rc_update (struct ieee80211_hw *hw,
   }
 
   if (changed & IEEE80211_RC_BW_CHANGED)
-    ILOG0_D("IEEE80211_RC_BW_CHANGED, new BW = %d", sta->bandwidth);
+    ILOG0_D("IEEE80211_RC_BW_CHANGED, new BW = %d", sta->deflink.bandwidth);
 
   if (changed & IEEE80211_RC_NSS_CHANGED)
-    ILOG0_D("IEEE80211_RC_NSS_CHANGED, new RX NSS value = %d", sta->rx_nss);
+    ILOG0_D("IEEE80211_RC_NSS_CHANGED, new RX NSS value = %d", sta->deflink.rx_nss);
 
   operating_mode.station_id = wv_iface_inf->vif_sid;
-  operating_mode.channel_width = sta->bandwidth;
-  operating_mode.rx_nss = sta->rx_nss;
+  operating_mode.channel_width = sta->deflink.bandwidth;
+  operating_mode.rx_nss = sta->deflink.rx_nss;
 
   _mtlk_df_user_invoke_core_async(mtlk_df_user_get_df(df_user),
         WAVE_CORE_REQ_SET_OPERATING_MODE, (char*) &operating_mode,

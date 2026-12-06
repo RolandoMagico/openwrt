@@ -41,6 +41,7 @@
 #include "Statistics/WAVE600D2/Statistics_Descriptors.h"
 #include "Statistics/WAVE700/Statistics_Descriptors.h"
 #include <net/mac80211.h>
+#include "wave_compat.h"
 
 #define   MTLK_IDEFS_ON
 #include "mtlkidefs.h"
@@ -1470,13 +1471,13 @@ mtlk_stadb_get_four_addr_sta_cnt (sta_db *stadb)
 static __INLINE bool
 mtlk_is_mld_sta(sta_entry *sta)
 {
-  return wv_sta_entry_get_mac80211_sta(sta)->ml_sta_info.is_ml;
+  return wave_sta_is_mld(wv_sta_entry_get_mac80211_sta(sta));
 }
 
 static __INLINE const IEEE_ADDR *
 mtlk_get_sta_mld_addr(sta_entry *sta)
 {
-  return (const IEEE_ADDR *)wv_sta_entry_get_mac80211_sta(sta)->ml_sta_info.mld_mac;
+  return (const IEEE_ADDR *)wave_sta_mld_addr(wv_sta_entry_get_mac80211_sta(sta));
 }
 
 typedef struct

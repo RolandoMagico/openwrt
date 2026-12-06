@@ -124,6 +124,7 @@ mtlk-objs += wireless/driver/drv_info.o # should not affect the logmacro_databas
 
 ccflags-y += -DLOG_LOCAL_OID=8 -DMTLK_COPYRIGHT="\"\"" -DMTLK_SOURCE_VERSION="\"$(_REVISION_VERSION)\"" -Wno-multichar
 ccflags-y += -I$(src)
+ccflags-y += -I$(src)/compat
 ccflags-y += -I$(src)/wireless/driver
 ccflags-y += -I$(src)/wireless/driver/shared
 ccflags-y += -I$(src)/wireless/shared_mbss_mac
