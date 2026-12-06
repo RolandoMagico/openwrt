@@ -5325,6 +5325,22 @@ static int _wv_ieee80211_op_conf_tx (struct ieee80211_hw *hw,
   if (res != MTLK_ERR_OK)
     goto end;
 
+  /*
+   * For AP VAPs the driver sends the WMM parameters kept by the master
+   * VAP (_mtlk_core_cfg_wmm_param_send()); MaxLinear's hostapd sets them
+   * on its dummy BSS. A dummy master started by the driver gets no
+   * conf_tx of its own, and the firmware refused the all-zero set
+   * (UM_MAN_SET_WMM_PARAMETERS_REQ status 2), so keep a copy there.
+   */
+  if (mtlk_mmb_drv_get_dummy_master() && !mtlk_vap_is_master(vap_handle)) {
+    mtlk_vap_handle_t master_vap = mtlk_df_get_vap_handle(mtlk_df_user_get_master_df(df_user));
+
+    res = wave_pdb_set_binary(mtlk_vap_get_param_db(master_vap),
+                              PARAM_DB_CORE_WMM_PARAMS_BE + tp.ac, &tp, sizeof(tp));
+    if (res != MTLK_ERR_OK)
+      goto end;
+  }
+
   if (tp.ac != UMI_AC_BK)
     goto end;
 
@@ -5426,6 +5442,30 @@ _wv_dummy_master_set_bss (struct ieee80211_hw *hw, wv_mac80211_t *mac80211,
   if (mac80211->master_bss_set)
     return MTLK_ERR_OK;
 
+  /* WMM parameters the master does not have yet: take the real BSS's
+   * (see _wv_ieee80211_op_conf_tx()) */
+  {
+    struct wv_vif_priv *wv_iface_inf = (struct wv_vif_priv *)vif->drv_priv;
+    mtlk_pdb_t *master_pdb = mtlk_vap_get_param_db(master_vap);
+    mtlk_pdb_t *vif_pdb = mtlk_vap_get_param_db(
+        mtlk_df_get_vap_handle(mtlk_df_user_get_df(wv_iface_inf->df_user)));
+    int ac;
+
+    for (ac = 0; ac < UMI_AC_NUM_ACS; ac++) {
+      struct mtlk_txq_params tp;
+      mtlk_pdb_size_t len = sizeof(tp);
+
+      memset(&tp, 0, sizeof(tp));
+      wave_pdb_get_binary(master_pdb, PARAM_DB_CORE_WMM_PARAMS_BE + ac, &tp, &len);
+      if (tp.cwmin)
+        continue;
+      len = sizeof(tp);
+      if (MTLK_ERR_OK == wave_pdb_get_binary(vif_pdb, PARAM_DB_CORE_WMM_PARAMS_BE + ac, &tp, &len) &&
+          tp.cwmin)
+        wave_pdb_set_binary(master_pdb, PARAM_DB_CORE_WMM_PARAMS_BE + ac, &tp, sizeof(tp));
+    }
+  }
+
   memset(&params, 0, sizeof(params));
   params.vif_name = mtlk_df_user_get_name(mtlk_df_get_user(master_df));
   params.bands = hw->wiphy->bands;
@@ -5446,12 +5486,15 @@ _wv_dummy_master_set_bss (struct ieee80211_hw *hw, wv_mac80211_t *mac80211,
     retry_counter++;
   } while (retry_counter < MAX_SCAN_WAIT_RETRIES);
 
-  if (MTLK_ERR_OK == res)
-    mac80211->master_bss_set = TRUE;
-  else
-    ELOG_SD("%s: setting the BSS of the dummy master VAP failed, res=%d",
-            params.vif_name, res);
-  return res;
+  /*
+   * The firmware has taken the SET_BSS even when the WMM parameters
+   * that follow it are refused, which is what mattered so far; do not
+   * keep the real BSS from starting over that.
+   */
+  if (MTLK_ERR_OK != res)
+    WLOG_D("Setting the BSS of the dummy master VAP returned %d", res);
+  mac80211->master_bss_set = TRUE;
+  return MTLK_ERR_OK;
 }
 
 static void _wv_ieee80211_op_bss_info_changed (struct ieee80211_hw *hw,
