@@ -81,16 +81,27 @@ wv_cfg80211_vendor_cmd_reply(mtlk_nbuf_t *nbuf)
   return cfg80211_vendor_cmd_reply(nbuf);
 }
 
+/*
+ * Vendor events are not sent. The driver's events were made for the
+ * cfg80211 of the vendors, which took the event number where upstream
+ * takes the index into wiphy->vendor_events, and filled the
+ * NL80211_ATTR_VENDOR_DATA nest with raw structs instead of
+ * attributes. Upstream, every one of them went out as a malformed
+ * NL80211_CMD_VENDOR message ("Illegal nla->nla_type == 0" in iw event,
+ * several a second for the statistics alone), and libnl-tiny in hostapd
+ * crashed on them. Upstream hostapd has no use for any of these events,
+ * so the callers get a plain buffer to fill, and it is dropped.
+ */
 static __INLINE mtlk_nbuf_t *
 wv_cfg80211_vendor_event_alloc(struct wireless_dev *wdev, int approxlen, int event_idx)
 {
-  return cfg80211_vendor_event_alloc(wdev->wiphy, wdev, approxlen, event_idx, GFP_ATOMIC);
+  return alloc_skb(max(approxlen, 0) + 256, GFP_ATOMIC);
 }
 
 static __INLINE void
 wv_cfg80211_vendor_event(mtlk_nbuf_t *nbuf)
 {
-  cfg80211_vendor_event(nbuf, GFP_ATOMIC);
+  kfree_skb(nbuf);
 }
 
 static __INLINE
