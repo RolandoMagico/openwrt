@@ -341,7 +341,6 @@ _mtlk_cdev_unlocked_ioctl (struct file  *filp,
 static struct file_operations _mtlk_cdev_fops =
 {
   .owner          = THIS_MODULE,
-  .llseek         = no_llseek,
   .open           = _mtlk_cdev_open,
   .release        = _mtlk_cdev_release,
 

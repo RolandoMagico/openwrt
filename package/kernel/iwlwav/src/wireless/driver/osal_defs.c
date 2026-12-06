@@ -20,7 +20,7 @@
 static void
 __mtlk_osal_timer_clb (struct timer_list *t)
 {
-  mtlk_osal_timer_t *timer = from_timer(timer, t, os_timer);
+  mtlk_osal_timer_t *timer = timer_container_of(timer, t, os_timer);
   uint32             msec  = 0;
 
   mtlk_osal_lock_acquire(&timer->sync_lock);
@@ -101,7 +101,7 @@ _mtlk_osal_timer_cancel (mtlk_osal_timer_t *timer)
 {
   timer->stop = TRUE; /* Mark timer stopped */
   timer->cancelled = TRUE;
-  if (del_timer(&timer->os_timer)) {
+  if (timer_delete(&timer->os_timer)) {
     /* del_timer_sync (and del_timer) returns whether it has 
      * deactivated a pending timer or not. (ie. del_timer() 
      * of an inactive timer returns 0, del_timer() of an
@@ -120,7 +120,7 @@ _mtlk_osal_timer_cancel_sync (mtlk_osal_timer_t *timer)
   timer->stop = TRUE; /* Mark timer stopped */
   timer->cancelled = TRUE;
   mtlk_osal_lock_release(&timer->sync_lock);
-  if (del_timer_sync(&timer->os_timer)) {
+  if (timer_delete_sync(&timer->os_timer)) {
     /* del_timer_sync (and del_timer) returns whether it has 
      * deactivated a pending timer or not. (ie. del_timer() 
      * of an inactive timer returns 0, del_timer() of an
@@ -192,8 +192,8 @@ _mtlk_osal_hrtimer_init (mtlk_osal_hrtimer_t    *timer,
   mtlk_rmlock_init(&timer->rmlock);
   mtlk_rmlock_acquire(&timer->rmlock); /* Acquire RM Lock initially */
   mtlk_osal_lock_init(&timer->sync_lock);
-  hrtimer_init(&timer->hr_timer, CLOCK_MONOTONIC, mode);
-  timer->hr_timer.function = __mtlk_osal_hrtimer_hw_interrupt_clb;
+  hrtimer_setup(&timer->hr_timer, __mtlk_osal_hrtimer_hw_interrupt_clb,
+                CLOCK_MONOTONIC, (enum hrtimer_mode)mode);
 
   timer->clb               = clb;
   timer->clb_usr_data      = clb_usr_data;

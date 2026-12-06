@@ -172,7 +172,6 @@ mtlk_cdev_t mtlk_log_dev;
 struct file_operations mtlk_log_fops =
 {
   .owner =     THIS_MODULE,
-  .llseek =    no_llseek,
   .open =      cdev_log_open,
   .release =   cdev_log_release,
   .read =      cdev_log_read,
