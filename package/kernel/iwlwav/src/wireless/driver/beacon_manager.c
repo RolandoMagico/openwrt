@@ -348,7 +348,10 @@ _wave_get_beacon_data_length(beacon_template_t *tmpl, int *part1_len, int *part2
       *part3_len += ie_len;
       break;
     case IE_BSS_LOAD:
-      ELOG_V("BSS Load IE must not be present in beacon template");
+      /* Upstream hostapd adds it when bss_load_update_period is set,
+       * which OpenWrt does by default; it is passed on as before, so
+       * only note it. */
+      ILOG1_V("BSS Load IE present in beacon template");
       fallthrough;
       /* Drop down */
     case IE_EDCA_PARAM_SET:
