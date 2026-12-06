@@ -485,13 +485,15 @@ define Device/avm_fritz7590ax-common
   SUBPAGESIZE := 1024
   MKUBIFS_OPTS := -m 4096 -e 252KiB -c 4096
   UBINIZE_OPTS := -E 5
-  # The 7590's list without its radio packages. Both radios are Intel/MaxLinear
-  # WAV600 parts with the PCI ID 8086:09d0, and OpenWrt has no driver for them.
-  # So there is no kmod-ath10k, no ath10k firmware and no wpad. fritz-caldata
-  # goes as well, because nothing on this board would consume the calibration
-  # data it extracts.
+  # The 7590's list with other radio packages. Both radios are Intel/MaxLinear
+  # WAV600 parts with the PCI ID 8086:09d0, driven by kmod-iwlwav, so there is
+  # no kmod-ath10k and no ath10k firmware. The WAV600 firmware and the
+  # calibration data are not packaged: the firmware comes from FRITZ!OS, and
+  # the calibration sits in the urlader in a container fritz-caldata does not
+  # unpack yet. Both have to be put into /lib/firmware by hand for now.
   DEVICE_PACKAGES := fritz-tffs-nand kmod-dsa-lantiq-gswip-xrx500 \
 	xrx500-phy11g-firmware \
+	kmod-iwlwav wpad-basic-mbedtls \
 	pciutils \
 	kmod-usb-storage kmod-usb-storage-uas kmod-fs-vfat kmod-fs-ext4 block-mount usbutils \
 	kmod-leds-lgm-sso
