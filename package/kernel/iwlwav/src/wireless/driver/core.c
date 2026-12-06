@@ -8990,7 +8990,7 @@ _mtlk_core_broadcast_mngmnt_frame_notify (mtlk_handle_t object, const void *data
         /* Core is not ready */
         continue;
       }
-      if (mtlk_vap_is_master(vap_handle)){
+      if (wave_vap_is_dummy_master(vap_handle)){
         /* Dummy master VAP (in order to support reconf for all VAPs) */
         continue;
       }
@@ -9334,7 +9334,7 @@ So we overwrite 6 bytes of LLC/SNAP with SA.
             } else {
 
               /* Sanity: drop unicast frames sent to a dummy master VAP exclude probe response and beacons*/
-              if ((mtlk_vap_is_master(nic->vap_handle)) &&
+              if ((wave_vap_is_dummy_master(nic->vap_handle)) &&
                   (frame_subtype != MAN_TYPE_PROBE_RES) &&
                   (frame_subtype != MAN_TYPE_BEACON) &&
                   !((frame_subtype == MAN_TYPE_ACTION) &&
@@ -15003,7 +15003,7 @@ static int _core_on_rcvry_configure (mtlk_core_t *core, uint32 target_net_state)
     /* Master VAP is used as a dummy VAP (in order to support reconf
      * of all VAPs without having to restart hostapd) we avoid setting beacon
      * so that the dummy VAPs will not send beacons */
-    if (mtlk_vap_is_master(core->vap_handle)){
+    if (wave_vap_is_dummy_master(core->vap_handle)){
       RECOVERY_INFO("Dummy Master VAP, not setting beacon template in FW",
                     core_oid);
     } else if (!cac_started) {
@@ -15032,7 +15032,7 @@ static int _core_on_rcvry_configure (mtlk_core_t *core, uint32 target_net_state)
     /* Master VAP is used as a dummy VAP (in order to support reconf
      * of all VAPs without having to restart hostapd) we avoid setting beacon
      * so that the dummy VAPs will not send beacons */
-    if (mtlk_vap_is_master(core->vap_handle)) {
+    if (wave_vap_is_dummy_master(core->vap_handle)) {
       RECOVERY_INFO("Dummy Master VAP, not setting beacon info in FW",
                     core_oid);
     } else {

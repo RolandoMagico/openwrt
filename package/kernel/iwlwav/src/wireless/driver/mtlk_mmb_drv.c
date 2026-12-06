@@ -88,6 +88,7 @@ static int disable_zwdfs = 0;
  * is understood, use only the first radio of every card.
  */
 static int single_radio = 1;
+static int dummy_master = 0;
 
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 int cpu_dma_latency = MTLK_HW_PM_QOS_DEFAULT; /* Default value of PM_QOS_CPU_DMA_LATENCY */
@@ -117,6 +118,7 @@ module_param(step_to_fail, int, 0);
 module_param(disable_11d_hint, int, 0);
 module_param(disable_zwdfs, int, 0);
 module_param(single_radio, int, 0);
+module_param(dummy_master, int, 0);
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 module_param(cpu_dma_latency, int, 0);
 #endif
@@ -138,6 +140,7 @@ module_param(step_to_fail, int, AVM_MODULE_ACCESS);
 module_param(disable_11d_hint, int, AVM_MODULE_ACCESS);
 module_param(disable_zwdfs, int, AVM_MODULE_ACCESS);
 module_param(single_radio, int, AVM_MODULE_ACCESS);
+module_param(dummy_master, int, AVM_MODULE_ACCESS);
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 module_param(cpu_dma_latency, int, AVM_MODULE_ACCESS);
 #endif
@@ -168,6 +171,7 @@ MODULE_PARM_DESC(step_to_fail, "Init step to simulate fail");
 MODULE_PARM_DESC(disable_11d_hint, "Disable 802.11d country hint from beacons");
 MODULE_PARM_DESC(disable_zwdfs, "Disable creating ZWDFS phy in case supported by CAL/PSDB");
 MODULE_PARM_DESC(single_radio, "Use only the first radio of a dual-band card (default 1)");
+MODULE_PARM_DESC(dummy_master, "Keep the first interface of a radio silent, as for the vendor hostapd (default 0)");
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 MODULE_PARM_DESC(cpu_dma_latency, "Power save DMA latency");
 #endif
@@ -1073,6 +1077,12 @@ uint32 __MTLK_IFUNC
 mtlk_mmb_drv_get_single_radio(void)
 {
   return single_radio;
+}
+
+uint32
+mtlk_mmb_drv_get_dummy_master(void)
+{
+  return dummy_master;
 }
 
 #ifdef CPTCFG_IWLWAV_BUS_PCI_PCIE

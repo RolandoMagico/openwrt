@@ -1605,7 +1605,7 @@ int wave_radio_beacon_change(
   /* Master VAP is used as a dummy VAP (in order to support reconf
    * of all VAPs without having to restart hostapd) we avoid setting beacon
    * so that the dummy VAPs will not send beacons */
-  if (mtlk_vap_is_master(vap_handle)){
+  if (wave_vap_is_dummy_master(vap_handle)){
     ILOG1_V("Dummy Master VAP, not setting beacon template in FW");
     return _mtlk_df_mtlk_to_linux_error_code(res);
   }
@@ -1644,7 +1644,7 @@ int _wave_radio_set_ap_beacon_info(wave_radio_t *radio, struct net_device *ndev,
     return MTLK_ERR_PARAMS;
   }
 
-  if (mtlk_vap_is_master(vap_handle)) {
+  if (wave_vap_is_dummy_master(vap_handle)) {
     /* Master VAP is used as a dummy VAP (in order to support reconf
      * of all VAPs without having to restart hostapd) we avoid setting beacon
      * so that the dummy VAPs will not send beacons */
