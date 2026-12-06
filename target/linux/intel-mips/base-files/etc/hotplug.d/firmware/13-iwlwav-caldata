@@ -1,0 +1,132 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Per-unit calibration data for the WAV600 radios of the AVM FRITZ!Box
+# 7590 AX (both variants), for kmod-iwlwav.
+#
+# The driver asks for three files through the firmware loader:
+# cal_wlan0.bin and cal_wlan1.bin, the EEPROM image of each radio, and
+# PSD.bin, the power spectral density table. None of them is on the
+# board as a file. FRITZ!OS builds them at boot from the urlader, and so
+# does this script.
+#
+# The urlader holds AVM's prom_config records, as on the other boards of
+# this target (see 11-ath10k-caldata for the record format). Type 7 is
+# the 5 GHz radio, a WAV624 on PCIe RC0, which the driver numbers 0;
+# type 8 is the 2.4 GHz radio, a WAV614 on RC1, number 1. That pairing
+# is read from the data: the first channel of the TSSI table in the
+# type 7 EEPROM is 36, in the type 8 EEPROM it is 7.
+#
+# Each record inflates to an "ACAL" container. All fields are big-endian
+# 32-bit words:
+#
+#   0x00  "ACAL"
+#   0x04  version (16 bits) and a check value (16 bits, not verified)
+#   0x08  hardware revision (259 on this board)
+#   0x0c  hardware sub-revision
+#   0x10  size of one entry descriptor: 12
+#   0x14  descriptor 0, the PSD table: version, offset, length
+#   0x20  descriptor 1, the EEPROM image: version, offset, length
+#   0x2c  data; the offsets count from here
+#
+# The descriptor layout is read from one unit (HWSubRevision 32), where
+# the PSD table is 0x2434 bytes and the EEPROM image 0x800 bytes, and
+# where both records carry the same PSD table. This script takes the
+# sizes from the descriptors and checks that they add up to the length
+# of the container, and that each part starts the way the driver
+# expects, rather than relying on that unit's numbers.
+
+[ -e /lib/firmware/$FIRMWARE ] && exit 0
+
+. /lib/functions/caldata.sh
+
+ACAL_DATA=$((0x2c))
+
+# be32 <file> <offset>
+be32() {
+	printf '%d' "0x$(hexdump -v -s "$2" -n 4 -e '4/1 "%02x"' "$1")"
+}
+
+# hex <file> <offset> <bytes>
+hex() {
+	hexdump -v -s "$2" -n "$3" -e "$3/1 \"%02x\"" "$1"
+}
+
+# iwlwav_acal_extract <prom type> <descriptor> <expected start, hex> <start offset>
+iwlwav_acal_extract() {
+	local type=$1 entry=$2 magic=$3 magic_offset=$4
+	local urlader acal size desc off len len0 off1 len1
+	local out=/lib/firmware/$FIRMWARE
+
+	urlader=$(find_mtd_chardev "urlader")
+	acal=/tmp/iwlwav-acal-$type.bin
+
+	if ! /usr/bin/fritz_cal_extract -t "$type" -o "$acal" "$urlader"; then
+		rm -f "$acal"
+		caldata_die "no prom_config record of type $type in $urlader"
+	fi
+
+	size=$(wc -c < "$acal")
+	if [ "$size" -lt "$ACAL_DATA" ] || [ "$(hex "$acal" 0 4)" != "4143414c" ] ||
+	   [ "$(be32 "$acal" 16)" != 12 ]; then
+		rm -f "$acal"
+		caldata_die "record of type $type is not an ACAL container"
+	fi
+
+	len0=$(be32 "$acal" $((0x14 + 8)))
+	off1=$(be32 "$acal" $((0x20 + 4)))
+	len1=$(be32 "$acal" $((0x20 + 8)))
+	if [ "$(be32 "$acal" $((0x14 + 4)))" != 0 ] || [ "$off1" != "$len0" ] ||
+	   [ $((ACAL_DATA + off1 + len1)) != "$size" ]; then
+		rm -f "$acal"
+		caldata_die "ACAL container of type $type has an unknown layout"
+	fi
+
+	desc=$((0x14 + entry * 12))
+	off=$(be32 "$acal" $((desc + 4)))
+	len=$(be32 "$acal" $((desc + 8)))
+
+	dd if="$acal" of="$out" bs=1 skip=$((ACAL_DATA + off)) count="$len" 2>/dev/null
+	rm -f "$acal"
+
+	#
+	# On failure the output file must not survive, or the next boot's
+	# request would be answered with it; see 11-ath10k-caldata.
+	#
+	if [ "$(wc -c < "$out")" != "$len" ] ||
+	   [ "$(hex "$out" "$magic_offset" $((${#magic} / 2)))" != "$magic" ]; then
+		rm -f "$out"
+		caldata_die "failed to extract $FIRMWARE from the record of type $type"
+	fi
+}
+
+case "$FIRMWARE" in
+cal_wlan0.bin|cal_wlan1.bin|PSD.bin)
+	board=$(board_name)
+
+	case "$board" in
+	avm,fritz7590ax|avm,fritz7590ax-v2)
+		case "$FIRMWARE" in
+		#
+		# The EEPROM image starts with the executive signature 0x1BFC,
+		# stored little-endian (MTLK_EEPROM_EXEC_SIGNATURE).
+		#
+		cal_wlan0.bin)
+			iwlwav_acal_extract 7 1 fc1b 0 ;;
+		cal_wlan1.bin)
+			iwlwav_acal_extract 8 1 fc1b 0 ;;
+		#
+		# One PSD.bin serves both radios, and both records carry the
+		# same table. Its platform marker 0xAAAA5555
+		# (PSDB_PLATFORM_MARKER) sits at offset 12, little-endian.
+		#
+		PSD.bin)
+			iwlwav_acal_extract 7 0 5555aaaa 12 ;;
+		esac
+		;;
+	*)
+		caldata_die "board $board is not supported yet"
+		;;
+	esac
+	;;
+esac

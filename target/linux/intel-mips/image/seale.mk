@@ -487,11 +487,11 @@ define Device/avm_fritz7590ax-common
   UBINIZE_OPTS := -E 5
   # The 7590's list with other radio packages. Both radios are Intel/MaxLinear
   # WAV600 parts with the PCI ID 8086:09d0, driven by kmod-iwlwav, so there is
-  # no kmod-ath10k and no ath10k firmware. The WAV600 firmware and the
-  # calibration data are not packaged: the firmware comes from FRITZ!OS, and
-  # the calibration sits in the urlader in a container fritz-caldata does not
-  # unpack yet. Both have to be put into /lib/firmware by hand for now.
-  DEVICE_PACKAGES := fritz-tffs-nand kmod-dsa-lantiq-gswip-xrx500 \
+  # no kmod-ath10k and no ath10k firmware. fritz-caldata provides the
+  # extractor that 13-iwlwav-caldata needs for the calibration data. The
+  # WAV600 firmware is not packaged; it comes from FRITZ!OS and has to be put
+  # into /lib/firmware by hand.
+  DEVICE_PACKAGES := fritz-tffs-nand fritz-caldata kmod-dsa-lantiq-gswip-xrx500 \
 	xrx500-phy11g-firmware \
 	kmod-iwlwav wpad-basic-mbedtls \
 	pciutils \
