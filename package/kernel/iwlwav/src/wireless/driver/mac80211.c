@@ -4204,6 +4204,7 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
   mtlk_vap_handle_t vap_handle = mtlk_df_get_vap_handle(mtlk_df_user_get_df(df_user));
   uint32 mesh_mode = wave_pdb_get_int(mtlk_vap_get_param_db(vap_handle), PARAM_DB_CORE_MESH_MODE);
   mtlk_error_t res = MTLK_ERR_OK;
+  BOOL sid_requested = FALSE;
 
 #if 1
   avm_vendor_event_bum_t bum_event;
@@ -4344,7 +4345,30 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
    * A station interface can only be connected to a single AP. SID is requested
    * during connection, stored in driver private struct and used here */
   if (vif->type == NL80211_IFTYPE_AP) {
-    sta_info_p->sid = sta->aid - mbssid_aid_offset[mbssid_aid_offset_idx] - 1;
+    /*
+     * The vendor hostapd asked the driver for each station's AID before
+     * adding it, and the driver had the firmware allocate a SID for it
+     * (AID = SID + 1). Upstream hostapd picks the AID itself, so the
+     * SID was never allocated and the firmware asserted on the
+     * UM_MAN_STA_ADD_REQ. Allocate it here instead. The firmware hands
+     * out the lowest free SID and hostapd the lowest free AID, so the
+     * two normally still match; when they do not, the TIM the firmware
+     * builds does not show the station's AID, and a station in power
+     * save can miss its buffered frames.
+     */
+    u16 fw_sid;
+
+    res = _wv_request_sid(df_user, &fw_sid, sta->addr);
+    if (MTLK_ERR_OK != res) {
+      ELOG_SY("%s: no firmware SID for station %Y",
+              ieee80211_vif_to_name(vif), sta->addr);
+      goto out;
+    }
+    sid_requested = TRUE;
+    if ((u16)(fw_sid + 1 + mbssid_aid_offset[mbssid_aid_offset_idx]) != sta->aid)
+      WLOG_DD("Station AID %u does not match firmware SID %u",
+              sta->aid, fw_sid);
+    sta_info_p->sid = fw_sid;
 #ifdef MTLK_WAVE_700
     if (mtlk_hw_type_is_gen7(mtlk_vap_get_hw(vap_handle))) {
       sta_info_p->sid = wave_hw_get_sid_from_aid(mtlk_vap_get_hw(vap_handle),
@@ -4479,6 +4503,8 @@ static mtlk_error_t _wv_request_sta_connect_ap(mtlk_df_user_t *df_user,
 #endif
 
 out:
+  if ((MTLK_ERR_OK != res) && sid_requested)
+    _wv_release_sid(df_user, sta_info_p->sid);
   mtlk_sta_decref(sta_p);
   return res;
 }
@@ -4607,12 +4633,17 @@ static int _wv_ieee80211_op_sta_state (struct ieee80211_hw *hw,
       return ret;
     }
   } else if (old_state == IEEE80211_STA_ASSOC && new_state == IEEE80211_STA_AUTH) {
+    u16 sid = mtlk_sta_get_sid(wv_ieee80211_get_sta(sta));
+
     ret = _wv_request_sta_disconnect_ap(df_user, sta);
     if (MTLK_ERR_OK != ret) {
       ELOG_SY("%s: request to disconnect station %Y failed",
               ieee80211_vif_to_name(vif), sta->addr);
       goto out;
     }
+    /* Give back the SID taken in _wv_request_sta_connect_ap(). */
+    if (vif->type == NL80211_IFTYPE_AP && MTLK_ERR_OK != _wv_release_sid(df_user, sid))
+      ELOG_SD("%s: releasing SID %u failed", ieee80211_vif_to_name(vif), sid);
   } else if (old_state == IEEE80211_STA_AUTH && new_state == IEEE80211_STA_NONE) {
   } else if (old_state == IEEE80211_STA_NONE && new_state == IEEE80211_STA_NOTEXIST) {
     if (mtlk_vap_is_sta(vap_handle)) {
