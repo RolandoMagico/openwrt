@@ -18,7 +18,9 @@ endif
 mtlkroot-objs += shared_iwlwav-dev/mtlkstartup.o
 
 
-ifeq (1,1)
+# AVM's packet capture needs the net trace facility of the FRITZ!OS kernel.
+# Without it the header avm_wlan_sniffer.h turns the calls into no-ops.
+ifeq ($(CONFIG_AVM_NET_TRACE),y)
 mtlkroot-objs += linux/avm_wlan_sniffer.o
 endif
 

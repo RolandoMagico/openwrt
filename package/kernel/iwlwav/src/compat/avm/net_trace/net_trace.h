@@ -6,9 +6,9 @@
  * web interface captures packets. The driver registers one per
  * interface, one for management frames and one per firmware log. No
  * other kernel has that facility, so this header declares what the
- * driver uses and makes every registration fail: the driver then runs
- * without packet capture, as it does on FRITZ!OS when registration
- * fails.
+ * driver uses and makes every registration fail. The parts that cannot
+ * live with a failed registration, in tools/mtlkroot/linux/
+ * avm_wlan_sniffer.c, are not built; see avm_wlan_sniffer.h.
  */
 #ifndef __COMPAT_AVM_NET_TRACE_H__
 #define __COMPAT_AVM_NET_TRACE_H__
