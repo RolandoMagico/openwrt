@@ -6505,8 +6505,9 @@ int __MTLK_IFUNC mtlk_core_cfg_set_ssid (mtlk_core_t *core, const u8 *ssid, u8 s
     return res;
 
   /* wdev_lock not needed, lock taken by nl80211_set_beacon */
-  wave_memcpy(wdev->ssid, sizeof(wdev->ssid), ssid, ssid_len);
-  wdev->ssid_len = ssid_len;
+  /* The SSID of an AP is in wdev->u.ap upstream (6.0). */
+  wave_memcpy(wdev->u.ap.ssid, sizeof(wdev->u.ap.ssid), ssid, ssid_len);
+  wdev->u.ap.ssid_len = ssid_len;
   return MTLK_ERR_OK;
 }
 

@@ -147,6 +147,11 @@ struct avm_ie {
 #define IW_ENCODE_ALG_BIP_GMAC_256	9
 #endif
 
+/* The longest CAC (weather radar channels), named in the vendor cfg80211.h. */
+#ifndef IEEE80211_DFS_MAX_CAC_TIME_MS
+#define IEEE80211_DFS_MAX_CAC_TIME_MS	600000
+#endif
+
 /* A helper from the old backports; the kernel has only the flag now. */
 #ifndef netdev_set_def_destructor
 #define netdev_set_def_destructor(_dev) ((_dev)->needs_free_netdev = true)

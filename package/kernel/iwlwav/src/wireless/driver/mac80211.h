@@ -36,6 +36,7 @@ void                  __MTLK_IFUNC wv_ieee80211_cleanup(wv_mac80211_t *mac80211)
 int                   __MTLK_IFUNC wv_ieee80211_mngmn_frame_rx(mtlk_core_t *nic, const u8 *data, uint32 size, unsigned freq, int sig_dbm, int snr_db, int noise_dbm,
                                                                unsigned subtype, uint16 rate_idx, u8 phy_mode, uint8 pmf_flags, u8 nss);
 void                  __MTLK_IFUNC wv_ieee80211_tx_status(struct ieee80211_hw *hw, struct sk_buff *skb, uint8 status);
+void                  __MTLK_IFUNC wv_ieee80211_restart_cac(struct ieee80211_hw *hw);
 struct ieee80211_hw * __MTLK_IFUNC wv_ieee80211_hw_get(wv_mac80211_t *mac80211);
 
 void *                __MTLK_IFUNC wv_mac80211_wiphy_get(wv_mac80211_t *mac80211);

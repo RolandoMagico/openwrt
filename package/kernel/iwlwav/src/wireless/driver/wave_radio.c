@@ -1778,17 +1778,18 @@ int wave_radio_ap_start(
   /* FIXCFG80211: add all necessary configuration */
   MTLK_CHECK_DF_USER(df_user);
 
-  if (NULL == bss_conf->ssid || MAX_SSID_LEN < bss_conf->ssid_len)
+  /* The SSID moved from bss_conf to vif->cfg (6.0). */
+  if (MAX_SSID_LEN < bss_conf->vif->cfg.ssid_len)
     goto finish;
 
   df = mtlk_df_user_get_df(df_user);
   nic = mtlk_vap_get_core(mtlk_df_get_vap_handle(df));
   if (!mtlk_vap_is_sta(mtlk_df_get_vap_handle(df))) {
-    MTLK_CORE_PDB_SET_BINARY(nic, PARAM_DB_CORE_ESSID, bss_conf->ssid, bss_conf->ssid_len);
+    MTLK_CORE_PDB_SET_BINARY(nic, PARAM_DB_CORE_ESSID, bss_conf->vif->cfg.ssid, bss_conf->vif->cfg.ssid_len);
     wave_pdb_set_int(mtlk_vap_get_param_db(nic->vap_handle), PARAM_DB_CORE_HIDDEN_SSID, bss_conf->hidden_ssid);
 
     /* Compute short SSID and store it in Param DB for later use */
-    ap_short_ssid = cpu_to_le32(ieee80211_crc32(bss_conf->ssid, bss_conf->ssid_len));
+    ap_short_ssid = cpu_to_le32(ieee80211_crc32(bss_conf->vif->cfg.ssid, bss_conf->vif->cfg.ssid_len));
     wave_pdb_set_int(mtlk_vap_get_param_db(nic->vap_handle), PARAM_DB_CORE_SHORT_SSID, ap_short_ssid);
 
     if(mtlk_hw_type_is_gen6_d2_or_gen7(radio->hw_api->hw)) {
@@ -8291,6 +8292,6 @@ wv_cfg80211_radio_ch_switch_notify (wave_radio_t *radio, struct mtlk_chan_def *c
     if (NET_STATE_CONNECTED != mtlk_core_get_net_state(core))
       continue;
 
-    cfg80211_ch_switch_notify(mtlk_df_user_get_ndev(mtlk_df_get_user(mtlk_vap_get_df(vap_handle))), &chandef);
+    cfg80211_ch_switch_notify(mtlk_df_user_get_ndev(mtlk_df_get_user(mtlk_vap_get_df(vap_handle))), &chandef, 0);
   }
 }

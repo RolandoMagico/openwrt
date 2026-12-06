@@ -3838,8 +3838,10 @@ static int wv_negotiate_sta_he_cap(mtlk_df_user_t *df_user,
                      MTLK_OFFSET_OF(struct ieee80211_he_cap_elem, mac_cap_info));
   MTLK_STATIC_ASSERT(MTLK_OFFSET_OF(struct intel_vendor_he_capa,  he_phy_capab_info) ==
                      MTLK_OFFSET_OF(struct ieee80211_he_cap_elem, phy_cap_info));
+  /* Upstream dropped the trailing optional[] member; it began where the
+   * structure ends. */
   MTLK_STATIC_ASSERT(MTLK_OFFSET_OF(struct intel_vendor_he_capa,  he_txrx_mcs_support) ==
-                     MTLK_OFFSET_OF(struct ieee80211_he_cap_elem, optional));
+                     sizeof(struct ieee80211_he_cap_elem));
   wave_pdb_get_binary(param_db_core, PARAM_DB_CORE_HE_NON_ADVERTISED,
                       &hw_non_adv_he_cap, &pdb_len);
 
@@ -7117,6 +7119,16 @@ _wv_ieee80211_update_cac (struct ieee80211_hw *hw, wv_mac80211_t *mac80211)
     mac80211->cac_running = FALSE;
     _wv_ieee80211_cac_finished(hw, TRUE);
   }
+}
+
+/* Called after a firmware recovery; see _mtlk_core_activate_vap_in_recovery(). */
+void __MTLK_IFUNC
+wv_ieee80211_restart_cac (struct ieee80211_hw *hw)
+{
+  wv_mac80211_t *mac80211 = __wv_ieee80211_hw_get_mac80211(hw);
+
+  if (mac80211 && mac80211->cac_running)
+    _wv_ieee80211_cac_start(hw);
 }
 
 /* Called from start_ap: an AP starting on its channel ends the CAC. */

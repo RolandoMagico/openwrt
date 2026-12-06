@@ -429,8 +429,15 @@ wave_cooling_set_cur_state(struct thermal_cooling_device *cd,
   return _mtlk_df_mtlk_to_linux_error_code(res);
 }
 
-static struct thermal_zone_of_device_ops tzd_ops = {
-  .get_temp = wave_thermal_zone_get_temp,
+/* Thermal zone ops get the zone since 6.2; the driver data hangs off it. */
+static int
+wave_thermal_tz_get_temp (struct thermal_zone_device *tz, int *temperature)
+{
+  return wave_thermal_zone_get_temp(thermal_zone_device_priv(tz), temperature);
+}
+
+static const struct thermal_zone_device_ops tzd_ops = {
+  .get_temp = wave_thermal_tz_get_temp,
 };
 
 static const struct thermal_cooling_device_ops wave_cooling_ops = {
@@ -459,7 +466,7 @@ _wave_thermal_cooling_device_register (mtlk_hw_t *hw)
   struct pci_dev *pdev = wave_hw_mmb_get_pci_dev(hw);
 
   ILOG1_D("Thermal: CID-%02x Register cooling device", mtlk_hw_mmb_get_card_idx(hw));
-  mtlk_snprintf(dev_name, sizeof(dev_name), "cdev-%s", thermal->tzd->type);
+  mtlk_snprintf(dev_name, sizeof(dev_name), "cdev-%s", thermal_zone_device_type(thermal->tzd));
   thermal->cd = thermal_of_cooling_device_register(pdev->dev.of_node,
       dev_name, hw, &wave_cooling_ops);
   if (IS_ERR(thermal->cd)) {
@@ -487,7 +494,7 @@ _wave_thermal_set_cooling_props(struct wave_thermal *thermal, uint32 max_cooling
 
   thermal->cooling_state_params = mtlk_osal_mem_alloc(sizeof(cooling_method_t) * max_cooling_state, WAVE_MEM_TAG_THERMAL);
   if (!thermal->cooling_state_params) {
-    ELOG_S("Thermal: Unable to allocate cooling state param for tzd %s", thermal->tzd->type);
+    ELOG_S("Thermal: Unable to allocate cooling state param for tzd %s", thermal_zone_device_type(thermal->tzd));
     return MTLK_ERR_NO_MEM;
   }
   memset(thermal->cooling_state_params, 0, sizeof(cooling_method_t) * max_cooling_state);
@@ -594,7 +601,7 @@ _wave_thermal_thermal_zone_register (mtlk_hw_t *hw)
   return MTLK_ERR_NO_ENTRY;
 
 register_sensor:
-  thermal->tzd = devm_thermal_zone_of_sensor_register(&pdev->dev,
+  thermal->tzd = devm_thermal_of_zone_register(&pdev->dev,
                    0, hw, &tzd_ops);
   if (IS_ERR(thermal->tzd)) {
     pr_err(" Thermal: CID-%02x Failed to register thermal zone device"
@@ -631,7 +638,7 @@ _wave_thermal_thermal_zone_unregister (mtlk_hw_t *hw)
     return;
 
   if (thermal->tzd) {
-    devm_thermal_zone_of_sensor_unregister(&pdev->dev, thermal->tzd);
+    devm_thermal_of_zone_unregister(&pdev->dev, thermal->tzd);
     thermal->tzd = NULL;
   }
 

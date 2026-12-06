@@ -3909,9 +3909,10 @@ int mtlk_get_dbg_channel_availability_check_time(mtlk_scan_support_t* obj)
   df_user = mtlk_df_get_user(df);
   wdev = mtlk_df_user_get_wdev(df_user);
   wiphy = wdev->wiphy;
-  if (wiphy->cac_time_debug == -1)
-    return -1;
-  return (wiphy->cac_time_debug/MTLK_OSAL_MSEC_IN_SEC);
+  /* The debug CAC time was a field of the vendor wiphy; upstream
+   * cfg80211 always uses the regulatory CAC time. -1 means not set. */
+  MTLK_UNREFERENCED_PARAM(wiphy);
+  return -1;
 }
 
 static int
@@ -5278,8 +5279,10 @@ _mtlk_set_dbg_channel_availability_check_time (mtlk_scan_support_t* obj, int cha
     return MTLK_ERR_PARAMS;
   }
 
-  wiphy->cac_time_debug = channel_availability_check_time * MTLK_OSAL_MSEC_IN_SEC;
-  return MTLK_ERR_OK;
+  /* See the getter: upstream cfg80211 has no debug CAC time. */
+  MTLK_UNREFERENCED_PARAM(wiphy);
+  WLOG_V("A debug CAC time is not supported with upstream cfg80211");
+  return MTLK_ERR_NOT_SUPPORTED;
 }
 
 static int
@@ -5499,7 +5502,7 @@ mtlk_core_get_temperature_req(mtlk_core_t *core, uint32 *temperature, uint32 cal
   mtlk_df_t *df               = mtlk_vap_get_df(core->vap_handle);
   mtlk_df_user_t *df_user     = mtlk_df_get_user(df);
   struct wireless_dev *wdev = mtlk_df_user_get_wdev(df_user);
-  BOOL cac_started = wdev->cac_started;
+  BOOL cac_started = wdev->links[0].cac_started;
 
   mtlk_card_type_info_t  card_type_info;
 
@@ -9723,9 +9726,9 @@ _mtlk_core_ap_add_sta_req (struct nic *nic,
   psUmiStaAdd->u8UAPSD_Queues   = mac80211_sta->uapsd_queues;
   psUmiStaAdd->u8Max_SP         = mac80211_sta->max_sp;
   psUmiStaAdd->u16AID           = HOST_TO_MAC16(mac80211_sta->aid);
-  if (mac80211_sta->ht_cap.ht_supported && memcmp(zero_rx_mask, mac80211_sta->ht_cap.mcs.rx_mask,
+  if (mac80211_sta->deflink.ht_cap.ht_supported && memcmp(zero_rx_mask, mac80211_sta->deflink.ht_cap.mcs.rx_mask,
       sizeof(zero_rx_mask)) != 0){
-    psUmiStaAdd->u16HT_Cap_Info   = MAC_TO_HOST16(mac80211_sta->ht_cap.cap);  /* Do not convert to MAC format */
+    psUmiStaAdd->u16HT_Cap_Info   = MAC_TO_HOST16(mac80211_sta->deflink.ht_cap.cap);  /* Do not convert to MAC format */
   }
 
   ampdu_density = mtlk_core_get_max_tx_ampdu_density(nic, (uint32)MTLK_BFIELD_GET(info->ampdu_param, MTLK_STA_AMPDU_PARAMS_MIN_START_SPACING));
@@ -9735,15 +9738,15 @@ _mtlk_core_ap_add_sta_req (struct nic *nic,
   psUmiStaAdd->u8Rates_Length   = info->supported_rates_len;
   psUmiStaAdd->u8ListenInterval = info->listen_interval;
 
- if(mac80211_sta->vht_cap.vht_supported && memcmp(&zero_vht_info, &mac80211_sta->vht_cap.vht_mcs,
+ if(mac80211_sta->deflink.vht_cap.vht_supported && memcmp(&zero_vht_info, &mac80211_sta->deflink.vht_cap.vht_mcs,
      sizeof(zero_vht_info)) != 0){
-    psUmiStaAdd->u32VHT_Cap_Info  = MAC_TO_HOST32(mac80211_sta->vht_cap.cap);
+    psUmiStaAdd->u32VHT_Cap_Info  = MAC_TO_HOST32(mac80211_sta->deflink.vht_cap.cap);
   }
 
-  if(mac80211_sta->he_cap.has_he) {
+  if(mac80211_sta->deflink.he_cap.has_he) {
     psUmiStaAdd->u8HE_Mac_Phy_Cap_Info[0] = WLAN_EID_EXT_HE_CAPABILITY;
     wave_memcpy(psUmiStaAdd->u8HE_Mac_Phy_Cap_Info + 1, sizeof(psUmiStaAdd->u8HE_Mac_Phy_Cap_Info) - 1,
-          &mac80211_sta->he_cap.he_cap_elem, sizeof(mac80211_sta->he_cap.he_cap_elem));
+          &mac80211_sta->deflink.he_cap.he_cap_elem, sizeof(mac80211_sta->deflink.he_cap.he_cap_elem));
   }
 
   psUmiStaAdd->rssi             = (uint8)rssi;
@@ -9777,21 +9780,21 @@ _mtlk_core_ap_add_sta_req (struct nic *nic,
   wave_memcpy(psUmiStaAdd->u8Rates, sizeof(psUmiStaAdd->u8Rates),
       info->rates, psUmiStaAdd->u8Rates_Length);
   wave_memcpy(psUmiStaAdd->u8RX_MCS_Bitmask, sizeof(psUmiStaAdd->u8RX_MCS_Bitmask),
-      mac80211_sta->ht_cap.mcs.rx_mask, sizeof(mac80211_sta->ht_cap.mcs.rx_mask));
+      mac80211_sta->deflink.ht_cap.mcs.rx_mask, sizeof(mac80211_sta->deflink.ht_cap.mcs.rx_mask));
   wave_memcpy(psUmiStaAdd->u32VHT_Mcs_Nss, sizeof(psUmiStaAdd->u32VHT_Mcs_Nss),
-      &mac80211_sta->vht_cap.vht_mcs, sizeof(mac80211_sta->vht_cap.vht_mcs));
+      &mac80211_sta->deflink.vht_cap.vht_mcs, sizeof(mac80211_sta->deflink.vht_cap.vht_mcs));
   wave_memcpy(psUmiStaAdd->u8HE_Mcs_Nss, sizeof(psUmiStaAdd->u8HE_Mcs_Nss),
-      &mac80211_sta->he_cap.he_mcs_nss_supp,
-      MIN(sizeof(psUmiStaAdd->u8HE_Mcs_Nss), sizeof(mac80211_sta->he_cap.he_mcs_nss_supp))); /* 80P80 not supported by FW */
+      &mac80211_sta->deflink.he_cap.he_mcs_nss_supp,
+      MIN(sizeof(psUmiStaAdd->u8HE_Mcs_Nss), sizeof(mac80211_sta->deflink.he_cap.he_mcs_nss_supp))); /* 80P80 not supported by FW */
 
   wave_memcpy(psUmiStaAdd->u8HE_Ppe_Th, sizeof(psUmiStaAdd->u8HE_Ppe_Th),
-      &mac80211_sta->he_cap.ppe_thres,
-      MIN(sizeof(psUmiStaAdd->u8HE_Ppe_Th), sizeof(mac80211_sta->he_cap.ppe_thres)));  /* 8 NSS not supported by FW */
+      &mac80211_sta->deflink.he_cap.ppe_thres,
+      MIN(sizeof(psUmiStaAdd->u8HE_Ppe_Th), sizeof(mac80211_sta->deflink.he_cap.ppe_thres)));  /* 8 NSS not supported by FW */
 
   band = wave_radio_band_get(radio);
-  if ((mac80211_sta->he_cap.has_he) && (MTLK_HW_BAND_6_GHZ == band)) {
-    ILOG1_DD("STA_ADD for band %d: he_6ghz_cap = %x", band, mac80211_sta->he_6ghz_capa.capa);
-    psUmiStaAdd->u16HE_6ghz_Cap_Info = MAC_TO_HOST16(mac80211_sta->he_6ghz_capa.capa);
+  if ((mac80211_sta->deflink.he_cap.has_he) && (MTLK_HW_BAND_6_GHZ == band)) {
+    ILOG1_DD("STA_ADD for band %d: he_6ghz_cap = %x", band, mac80211_sta->deflink.he_6ghz_capa.capa);
+    psUmiStaAdd->u16HE_6ghz_Cap_Info = MAC_TO_HOST16(mac80211_sta->deflink.he_6ghz_capa.capa);
     MTLK_BFIELD_SET(u8FlagsExt, STA_ADD_FLAGS_EXT_IS_HE_6GHZ, MTLK_BFIELD_GET(info->flags, STA_FLAGS_11ax_6ghz));
     psUmiStaAdd->u8FlagsExt = u8FlagsExt;
   }
@@ -11565,7 +11568,7 @@ static struct ieee80211_channel * _wave_core_channel_get (mtlk_core_t *core)
 static int
 _mtlk_core_sta_req_bss_change (mtlk_core_t *master_core, struct mtlk_sta_bss_change_parameters *bss_change_params)
 {
-  struct cfg80211_chan_def *chandef = &bss_change_params->info->chandef;
+  struct cfg80211_chan_def *chandef = &bss_change_params->info->chanreq.oper;
   struct ieee80211_channel *channel = chandef->chan;
   struct mtlk_bss_parameters bp;
   unsigned long basic_rates = bss_change_params->info->basic_rates;
@@ -11594,7 +11597,9 @@ _mtlk_core_sta_req_bss_change (mtlk_core_t *master_core, struct mtlk_sta_bss_cha
   bp.use_cts_prot = bss_change_params->info->use_cts_prot;
   bp.use_short_preamble = bss_change_params->info->use_short_preamble;
   bp.use_short_slot_time = bss_change_params->info->use_short_slot;
-  bp.ap_isolate = bss_change_params->info->ap_isolate;
+  /* AP isolation was a vendor bss_conf field. Upstream mac80211 keeps
+   * it to itself, so the firmware forwards between stations. */
+  bp.ap_isolate = 0;
   bp.ht_opmode = bss_change_params->info->ht_operation_mode;
   bp.p2p_ctwindow = bss_change_params->info->p2p_noa_attr.oppps_ctwindow;
   bp.p2p_opp_ps = 0;
@@ -11649,7 +11654,9 @@ _mtlk_core_change_bss (mtlk_handle_t hcore, const void* data, uint32 data_size)
              struct ieee80211_vif *vif = wv_mac80211_get_vif(mac80211, bss_change_params->vap_index);
              /* FW doesn't support AP and STA VAP color change at the same time. */
              WLOG_S("AP VAP color change in progress. Can't start CCA on STA VAP %s", bss_change_params->vif_name);
-             if (vif) ieee80211_color_switch_done(vif, FALSE);
+             /* The vendor mac80211 was told the station's color switch failed;
+              * upstream mac80211 handles that on its own. */
+             MTLK_UNREFERENCED_PARAM(vif);
              MTLK_CLPB_EXIT(res);
           }
 
@@ -11663,7 +11670,9 @@ _mtlk_core_change_bss (mtlk_handle_t hcore, const void* data, uint32 data_size)
               struct ieee80211_vif *vif = wv_mac80211_get_vif(mac80211, bss_change_params->vap_index);
               /* FW doesn't support AP and STA VAP color change at the same time. */
               WLOG_S("STA VAP color change in progress. Can't start CCA on AP VAP %s", bss_change_params->vif_name);
-              if (vif) ieee80211_color_switch_done(vif, FALSE);
+              /* The vendor mac80211 could be told the color change failed;
+               * upstream has no way for a driver to abort it. */
+              MTLK_UNREFERENCED_PARAM(vif);
               MTLK_CLPB_EXIT(res);
             }
         }
@@ -11705,7 +11714,6 @@ _mtlk_core_change_bss (mtlk_handle_t hcore, const void* data, uint32 data_size)
         (bss_change_params->changed & BSS_CHANGED_ERP_PREAMBLE) ||
         (bss_change_params->changed & BSS_CHANGED_ERP_SLOT) ||
         (bss_change_params->changed & BSS_CHANGED_ERP_CTS_PROT) ||
-        (bss_change_params->changed & BSS_CHANGED_AP_ISOLATE) ||
         (bss_change_params->changed & BSS_CHANGED_HE_BSS_COLOR)) {
       ILOG1_S("%s: BSS configuration changed", bss_change_params->vif_name);
       res = _mtlk_core_sta_req_bss_change(master_core, bss_change_params);
@@ -14926,7 +14934,7 @@ static int _core_on_rcvry_configure (mtlk_core_t *core, uint32 target_net_state)
   }
 
   if (wdev)
-    cac_started = wdev->cac_started;
+    cac_started = wdev->links[0].cac_started;
 
   RECOVERY_INFO("vap activate", core_oid);
   band = wave_radio_band_get(radio);
@@ -15071,7 +15079,10 @@ continue_cac:
       hw = wave_vap_ieee80211_hw_get(core->vap_handle);
       if (__LIKELY(hw != NULL)) {
         wave_disable_rcvry_finish_wait(core);
-        ieee80211_dfs_cac_restart(hw);
+        /* The vendor mac80211 restarted the CAC. Upstream mac80211 keeps
+         * its CAC timer running through the recovery; the firmware only
+         * needs to be told again that the CAC is on. */
+        wv_ieee80211_restart_cac(hw);
         wave_enable_rcvry_finish_wait(core);
       }
       else {

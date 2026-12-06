@@ -4053,7 +4053,9 @@ static int _wave_ieee80211_vendor_get_obss_bsscolor_info(struct wiphy *wiphy, st
     ELOG_D("Wrong interface type %d, supported only AP", wdev->iftype);
     return -EINVAL;
   }
-  obss_bsscolor_bitmap = ieee80211_get_obss_bsscolor_bitmap(wiphy);
+  /* The vendor mac80211 collected the BSS colors of overlapping BSSs;
+   * upstream mac80211 does not, so none are reported. */
+  obss_bsscolor_bitmap = 0;
 
   return wv_cfg80211_vendor_cmd_alloc_and_reply(wiphy, &obss_bsscolor_bitmap, sizeof(obss_bsscolor_bitmap));
 }
