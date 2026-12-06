@@ -42,12 +42,7 @@
 
 #define API_WRAPPER(api_function) api_function ## _recovery_retry_wrapper
 
-extern const struct ieee80211_regdomain *get_cfg80211_regdom(void);
-extern const struct ieee80211_regdomain *get_wiphy_regdom(struct wiphy *wiphy);
 
-struct workqueue_struct *cfg80211_get_cfg80211_wq(void);
-void cfg80211_set_scan_expire_time(struct wiphy *wiphy, uint32 time);
-uint32 cfg80211_get_scan_expire_time(struct wiphy *wiphy);
 
 struct _wv_cfg80211_t
 {
@@ -150,7 +145,7 @@ wv_cfg80211_handle_get_unconnected_sta (struct wireless_dev *wdev, void *data, i
 void __MTLK_IFUNC
 wv_cfg80211_class3_error_notify (struct wireless_dev *wdev, const u8 *addr)
 {
-  cfg80211_rx_spurious_frame(wdev->netdev, addr, GFP_ATOMIC);
+  cfg80211_rx_spurious_frame(wdev->netdev, addr, -1, GFP_ATOMIC);
 }
 
 static int
@@ -530,44 +525,15 @@ bool wv_cfg80211_chandef_dfs_required(struct wiphy *wiphy,
 void wv_cfg80211_debug_nop(struct wiphy *wiphy, mtlk_vap_handle_t vap_handle,
                            struct cfg80211_chan_def *chandef, uint8 radar_bitmap)
 {
-  struct ieee80211_channel *c;
-  uint32 low_freq, high_freq, cur_freq;
-  uint32 non_ocup_prd_ms;
-  struct cfg80211_registered_device *rdev;
-  mtlk_core_t *core;
-  mtlk_scan_support_t *scan_support;
-  uint8 mask;
-
-  core = mtlk_vap_get_core(vap_handle);
-  scan_support = mtlk_core_get_scan_support(core);
-
-  MTLK_ASSERT(scan_support);
-  MTLK_ASSERT(scan_support->dfs_debug_params.nop);
-
-  non_ocup_prd_ms = scan_support->dfs_debug_params.nop * MTLK_OSAL_MSEC_IN_MIN;
-  low_freq = freq2lowfreq(chandef->center_freq1, nlcw2mtlkcw(chandef->width));
-  high_freq = freq2highfreq(chandef->center_freq1, nlcw2mtlkcw(chandef->width));
-  rdev = wiphy_to_rdev(wiphy);
-
-  ILOG1_D("Setting debug non occupancy period for %d seconds",
-          scan_support->dfs_debug_params.nop * MTLK_OSAL_SEC_IN_MIN);
-
-  for (mask = 1, cur_freq = low_freq; cur_freq <= high_freq; mask <<= 1, cur_freq += 20) {
-    c = ieee80211_get_channel(wiphy, cur_freq);
-
-    if (!c || !(c->flags & IEEE80211_CHAN_RADAR) || (c->dfs_state != NL80211_DFS_UNAVAILABLE))
-      continue;
-
-    if (radar_bitmap & mask) {
-      if (non_ocup_prd_ms < IEEE80211_DFS_MIN_NOP_TIME_MS)
-        c->dfs_state_entered -= msecs_to_jiffies(IEEE80211_DFS_MIN_NOP_TIME_MS - non_ocup_prd_ms);
-      else
-        c->dfs_state_entered += msecs_to_jiffies(non_ocup_prd_ms - IEEE80211_DFS_MIN_NOP_TIME_MS);
-    }
-  }
-
-  cancel_delayed_work(&rdev->dfs_update_channels_wk);
-  queue_delayed_work(cfg80211_get_cfg80211_wq(), &rdev->dfs_update_channels_wk, 0);
+  /*
+   * With the vendor cfg80211 this shortened or lengthened the
+   * non-occupancy period of the channels hit by a radar, for testing.
+   * It moved the time each channel entered the unavailable state and
+   * rescheduled cfg80211's DFS work, both private to cfg80211 upstream.
+   */
+  MTLK_UNREFERENCED_PARAM(chandef);
+  MTLK_UNREFERENCED_PARAM(radar_bitmap);
+  WLOG_V("Debug non-occupancy period is not supported with upstream cfg80211");
 }
 #endif
 #endif
@@ -609,11 +575,14 @@ void wv_cfg80211_ch_switch_notify(struct net_device *ndev, const struct mtlk_cha
   chandef.center_freq1 = mcd->center_freq1;
   chandef.center_freq2 = mcd->center_freq2;
 
-  if (sta_exist) {
-    cfg80211_set_dfs_state(wdev->wiphy, &chandef, NL80211_DFS_AVAILABLE);
-  }
+  /*
+   * The vendor cfg80211 let the driver mark the new channel available
+   * when stations were already connected on it. Upstream cfg80211 keeps
+   * the DFS state to itself and sets it from the CAC and radar events.
+   */
+  MTLK_UNREFERENCED_PARAM(sta_exist);
 
-  cfg80211_ch_switch_notify(ndev, &chandef);
+  cfg80211_ch_switch_notify(ndev, &chandef, 0);
 }
 
 #ifdef CONFIG_WAVE_DEBUG
@@ -622,7 +591,9 @@ void wv_cfg80211_set_scan_expire_time(struct wireless_dev *wdev, uint32 time)
   MTLK_ASSERT(wdev);
   MTLK_ASSERT(wdev->wiphy);
 
-  cfg80211_set_scan_expire_time(wdev->wiphy, time * HZ);
+  /* The vendor cfg80211 let the scan cache lifetime be set; upstream
+   * has a fixed one. */
+  MTLK_UNREFERENCED_PARAM(time);
 }
 
 uint32 wv_cfg80211_get_scan_expire_time(struct wireless_dev *wdev)
@@ -630,16 +601,26 @@ uint32 wv_cfg80211_get_scan_expire_time(struct wireless_dev *wdev)
   MTLK_ASSERT(wdev);
   MTLK_ASSERT(wdev->wiphy);
 
-  return cfg80211_get_scan_expire_time(wdev->wiphy) / HZ;
+  return 0;
 }
 #endif
+
+/*
+ * The vendor cfg80211 had per-wiphy switches for caching scan results
+ * outside of a scan, for allowing scans during a CAC and for pausing the
+ * scan cache. Upstream cfg80211 has none of them, so the settings are
+ * only remembered here, for the driver's own getters, and change
+ * nothing.
+ */
+static int wave_wiphy_out_of_scan_caching;
+static int wave_wiphy_allow_scan_during_cac;
 
 void wv_cfg80211_set_out_of_scan_caching(struct wireless_dev *wdev, int is_active)
 {
   MTLK_ASSERT(wdev);
   MTLK_ASSERT(wdev->wiphy);
 
-  wdev->wiphy->out_of_scan_caching = !!is_active;
+  wave_wiphy_out_of_scan_caching = !!is_active;
 }
 
 int wv_cfg80211_get_out_of_scan_caching(struct wireless_dev *wdev)
@@ -647,7 +628,7 @@ int wv_cfg80211_get_out_of_scan_caching(struct wireless_dev *wdev)
   MTLK_ASSERT(wdev);
   MTLK_ASSERT(wdev->wiphy);
 
-  return wdev->wiphy->out_of_scan_caching;
+  return wave_wiphy_out_of_scan_caching;
 }
 
 void wv_cfg80211_set_allow_scan_during_cac(struct wireless_dev *wdev, int allow)
@@ -655,7 +636,7 @@ void wv_cfg80211_set_allow_scan_during_cac(struct wireless_dev *wdev, int allow)
   MTLK_ASSERT(wdev);
   MTLK_ASSERT(wdev->wiphy);
 
-  wdev->wiphy->allow_scan_during_cac = !!allow;
+  wave_wiphy_allow_scan_during_cac = !!allow;
 }
 
 int wv_cfg80211_get_allow_scan_during_cac(struct wireless_dev *wdev)
@@ -663,7 +644,7 @@ int wv_cfg80211_get_allow_scan_during_cac(struct wireless_dev *wdev)
   MTLK_ASSERT(wdev);
   MTLK_ASSERT(wdev->wiphy);
 
-  return wdev->wiphy->allow_scan_during_cac;
+  return wave_wiphy_allow_scan_during_cac;
 }
 
 void __MTLK_IFUNC
@@ -678,7 +659,7 @@ void wv_cfg80211_set_scan_pause(struct wireless_dev *wdev, BOOL is_pause)
   MTLK_ASSERT(wdev);
   MTLK_ASSERT(wdev->wiphy);
 
-  wdev->wiphy->scan_cache_pause = is_pause;
+  MTLK_UNREFERENCED_PARAM(is_pause);
 }
 
 void __MTLK_IFUNC
@@ -687,21 +668,17 @@ wv_cfg80211_set_dfs_state_bit_map (struct wiphy *wiphy,
                                    uint8 rbm,
                                    enum nl80211_dfs_state state)
 {
-  struct cfg80211_chan_def chandef = {0};
-  struct cfg80211_registered_device *rdev = wiphy_to_rdev(wiphy);
-  unsigned long timeout;
-
-  chandef.chan = ieee80211_get_channel(wiphy, mcd->chan.center_freq);
-  chandef.width = mtlkcw2nlcw(mcd->width, mcd->is_noht);
-  chandef.center_freq1 = mcd->center_freq1;
-  chandef.center_freq2 = mcd->center_freq2;
-
-  cfg80211_set_dfs_state_bit_map(wiphy, &chandef, rbm, state);
-
-  if (NL80211_DFS_UNAVAILABLE == state) {
-    timeout = msecs_to_jiffies(IEEE80211_DFS_MIN_NOP_TIME_MS);
-    queue_delayed_work(cfg80211_get_cfg80211_wq(), &rdev->dfs_update_channels_wk, timeout);
-  }
+  /*
+   * The vendor cfg80211 marked only the 20 MHz channels in the radar
+   * bit map unavailable, and only for this call. Upstream cfg80211 does
+   * the marking itself, for the whole channel definition, when mac80211
+   * reports the radar with ieee80211_radar_detected(); see
+   * wv_ieee80211_radar_detected(). Nothing is left to do here.
+   */
+  MTLK_UNREFERENCED_PARAM(wiphy);
+  MTLK_UNREFERENCED_PARAM(mcd);
+  MTLK_UNREFERENCED_PARAM(rbm);
+  MTLK_UNREFERENCED_PARAM(state);
 }
 
 int __MTLK_IFUNC
