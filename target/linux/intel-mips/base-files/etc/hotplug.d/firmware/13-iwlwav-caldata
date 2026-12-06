@@ -4,16 +4,21 @@
 # Per-unit calibration data for the WAV600 radios of the AVM FRITZ!Box
 # 7590 AX (both variants), for kmod-iwlwav.
 #
-# The driver asks for three files through the firmware loader:
-# cal_wlan0.bin and cal_wlan1.bin, the EEPROM image of each radio, and
-# PSD.bin, the power spectral density table. None of them is on the
-# board as a file. FRITZ!OS builds them at boot from the urlader, and so
-# does this script.
+# The driver asks for two files per radio through the firmware loader:
+# cal_wlan<n>.bin, the EEPROM image, and PSD<n>.bin, the power spectral
+# density table, where n is twice the index the driver gives the card
+# (mtlk_psdb_file_read_and_parse() and card_idx_to_master_vap_idx()):
+# 0 for the first card, 2 for the second. None of them is on the board
+# as a file. FRITZ!OS builds them at boot from the urlader, and so does
+# this script.
 #
 # The urlader holds AVM's prom_config records, as on the other boards of
 # this target (see 11-ath10k-caldata for the record format). Type 7 is
-# the 5 GHz radio, a WAV624 on PCIe RC0, which the driver numbers 0;
-# type 8 is the 2.4 GHz radio, a WAV614 on RC1, number 1. That pairing
+# the 5 GHz radio, a WAV624 on PCIe RC0, which the driver probes first,
+# so n = 0; type 8 is the 2.4 GHz radio, a WAV614 on RC1, n = 2. The
+# driver gives a card the first free index, so this holds as long as the
+# first card initialises; if it fails, the second asks for n = 0 too and
+# gets the wrong data, but it would fail anyway. That pairing
 # is read from the data: the first channel of the TSSI table in the
 # type 7 EEPROM is 36, in the type 8 EEPROM it is 7.
 #
@@ -101,7 +106,7 @@ iwlwav_acal_extract() {
 }
 
 case "$FIRMWARE" in
-cal_wlan0.bin|cal_wlan1.bin|PSD.bin)
+cal_wlan0.bin|cal_wlan2.bin|PSD0.bin|PSD2.bin)
 	board=$(board_name)
 
 	case "$board" in
@@ -113,15 +118,18 @@ cal_wlan0.bin|cal_wlan1.bin|PSD.bin)
 		#
 		cal_wlan0.bin)
 			iwlwav_acal_extract 7 1 fc1b 0 ;;
-		cal_wlan1.bin)
+		cal_wlan2.bin)
 			iwlwav_acal_extract 8 1 fc1b 0 ;;
 		#
-		# One PSD.bin serves both radios, and both records carry the
-		# same table. Its platform marker 0xAAAA5555
-		# (PSDB_PLATFORM_MARKER) sits at offset 12, little-endian.
+		# Each radio's PSD table comes from its own record, although on
+		# the unit looked at both carry the same table. Its platform
+		# marker 0xAAAA5555 (PSDB_PLATFORM_MARKER) sits at offset 12,
+		# little-endian.
 		#
-		PSD.bin)
+		PSD0.bin)
 			iwlwav_acal_extract 7 0 5555aaaa 12 ;;
+		PSD2.bin)
+			iwlwav_acal_extract 8 0 5555aaaa 12 ;;
 		esac
 		;;
 	*)
