@@ -54,9 +54,11 @@ IWLWAV_CFLAGS := \
 	-DCPTCFG_IWLWAV_TRACER_HISTORY_LENGTH=0 \
 	-DCPTCFG_IWLWAV_AVM_HE160_NSS_FIX_TO_TWO=1
 
+# No -I$(PKG_BUILD_DIR) here, unlike mt76: the driver root and
+# tools/mtlkroot each have a logmacros.h, and an include path ahead of the
+# driver's own ccflags would give mtlkroot the wrong one.
 NOSTDINC_FLAGS := \
 	$(KERNEL_NOSTDINC_FLAGS) \
-	-I$(PKG_BUILD_DIR) \
 	-I$(STAGING_DIR)/usr/include/mac80211-backport/uapi \
 	-I$(STAGING_DIR)/usr/include/mac80211-backport \
 	-I$(STAGING_DIR)/usr/include/mac80211/uapi \
