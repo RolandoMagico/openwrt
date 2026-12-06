@@ -2157,6 +2157,8 @@ static int _wv_ieee80211_change_interface(struct ieee80211_hw *hw,
   return _mtlk_df_mtlk_to_linux_error_code(res);
 }
 
+static void _wv_dummy_master_stop (mtlk_df_t *master_df);
+
 static void _wv_ieee80211_op_stop (struct ieee80211_hw *hw, bool suspend)
 {
   wv_mac80211_t *mac80211;
@@ -2175,6 +2177,13 @@ static void _wv_ieee80211_op_stop (struct ieee80211_hw *hw, bool suspend)
   if (!mtlk_osal_timer_is_stopped(&mac80211->cca_timeout_timer))
     mtlk_osal_timer_cancel_sync(&mac80211->cca_timeout_timer);
 
+  if (mtlk_mmb_drv_get_dummy_master()) {
+    mtlk_df_t *master_df = _wv_mac80211_master_df_get(mac80211);
+
+    if (master_df)
+      _wv_dummy_master_stop(master_df);
+  }
+
   if (mac80211->vif_array){
     mtlk_osal_mem_free(mac80211->vif_array);
     mac80211->vif_array = NULL;
@@ -2182,6 +2191,49 @@ static void _wv_ieee80211_op_stop (struct ieee80211_hw *hw, bool suspend)
   }
 }
 
+
+static mtlk_error_t
+_wv_activate_vif (mtlk_df_user_t *df_user);
+
+/*
+ * The master VAP as a silent dummy (dummy_master=1): MaxLinear's hostapd
+ * starts it as a BSS of its own before the real ones, and the firmware
+ * expects that; upstream hostapd knows nothing of it, so the driver
+ * starts it itself before the first AP interface of the radio, and
+ * stops it when the radio's last interface is gone.
+ */
+static mtlk_error_t
+_wv_dummy_master_start (mtlk_df_t *master_df)
+{
+  mtlk_core_t *core = mtlk_vap_get_core(mtlk_df_get_vap_handle(master_df));
+
+  if (NET_STATE_CONNECTED == mtlk_core_get_net_state(core))
+    return MTLK_ERR_OK;
+  ILOG0_S("%s: starting the dummy master VAP", mtlk_df_user_get_name(mtlk_df_get_user(master_df)));
+  return _wv_activate_vif(mtlk_df_get_user(master_df));
+}
+
+static void
+_wv_dummy_master_stop (mtlk_df_t *master_df)
+{
+  mtlk_core_t *core = mtlk_vap_get_core(mtlk_df_get_vap_handle(master_df));
+  mtlk_clpb_t *clpb = NULL;
+  mtlk_error_t res;
+  int retry_counter = 0;
+
+  if (!(mtlk_core_get_net_state(core) & (NET_STATE_ACTIVATING | NET_STATE_CONNECTED)))
+    return;
+  ILOG0_S("%s: stopping the dummy master VAP", mtlk_df_user_get_name(mtlk_df_get_user(master_df)));
+  do {
+    res = _mtlk_df_user_invoke_core(master_df, WAVE_CORE_REQ_DEACTIVATE, &clpb, NULL, 0);
+    res = _mtlk_df_user_process_core_retval(res, clpb, WAVE_CORE_REQ_DEACTIVATE, TRUE);
+    if (MTLK_ERR_RETRY != res) break;
+    mtlk_osal_msleep(100);
+    retry_counter++;
+  } while ((MTLK_ERR_RETRY == res) && (retry_counter < MAX_VAP_WAIT_RETRIES));
+  if (MTLK_ERR_OK != res)
+    ELOG_D("Stopping the dummy master VAP failed, res=%d", res);
+}
 
 static mtlk_error_t
 _wv_activate_vif (mtlk_df_user_t *df_user)
@@ -3196,9 +3248,12 @@ static int _wv_ieee80211_op_add_interface (struct ieee80211_hw *hw, struct ieee8
 
   radio = wave_vap_radio_get(mtlk_df_get_vap_handle(master_df));
 
-  if (!mtlk_vap_manager_get_master_ndev_taken(wave_radio_vap_manager_get(radio))) {
+  if (!mtlk_vap_manager_get_master_ndev_taken(wave_radio_vap_manager_get(radio)) &&
+      !(mtlk_mmb_drv_get_dummy_master() && vif->type == NL80211_IFTYPE_AP)) {
     /*
-     * The first interface to come up becomes the master VAP. Its
+     * The first interface to come up becomes the master VAP, unless the
+     * master is kept as the vendor's dummy: then every AP interface
+     * gets a VAP of its own, see _wv_dummy_master_start(). Its
      * df_user swaps the placeholder netdev it got at probe for the
      * netdev mac80211 allocated.
      */
@@ -6891,6 +6946,16 @@ static int _wv_ieee80211_op_start_ap (struct ieee80211_hw *hw,
   res = wave_radio_abort_and_prevent_scan(radio);
   if (MTLK_ERR_OK != res)
     goto out;
+  if (mtlk_mmb_drv_get_dummy_master() &&
+      !mtlk_vap_is_master(mtlk_df_get_vap_handle(mtlk_df_user_get_df(df_user)))) {
+    res = _wv_dummy_master_start(wave_radio_df_get(radio));
+    if (MTLK_ERR_OK != res) {
+      ELOG_SD("%s: starting the dummy master VAP failed, res=%d",
+              ieee80211_vif_to_name(vif), res);
+      wave_radio_allow_or_resume_scan(radio);
+      goto out;
+    }
+  }
   res = _wv_activate_vif(df_user);
   if (MTLK_ERR_OK != res){
     wave_radio_allow_or_resume_scan(radio);

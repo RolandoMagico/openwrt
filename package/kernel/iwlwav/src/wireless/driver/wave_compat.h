@@ -161,9 +161,11 @@ struct avm_ie {
  * MaxLinear's hostapd always brings up a first interface per radio that
  * carries no BSS, and the driver maps it onto the master VAP and keeps
  * that VAP silent: no beacon, and unicast management frames to it are
- * dropped. Upstream hostapd has no such interface; the first BSS lands
- * on the master VAP and has to work like any other. The module
- * parameter dummy_master (default 0) restores the vendor behaviour.
+ * dropped. The firmware relies on that too: a BSS on the master VAP
+ * beacons on 2.4 GHz only and gets no authentication response out.
+ * With dummy_master=1 (the default) the driver keeps the master VAP as
+ * that dummy itself and gives every AP interface a VAP of its own; with
+ * dummy_master=0 the first interface lands on the master VAP.
  */
 uint32 mtlk_mmb_drv_get_dummy_master(void);
 #define wave_vap_is_dummy_master(vap) \

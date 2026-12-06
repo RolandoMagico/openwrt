@@ -88,7 +88,7 @@ static int disable_zwdfs = 0;
  * is understood, use only the first radio of every card.
  */
 static int single_radio = 1;
-static int dummy_master = 0;
+static int dummy_master = 1;
 
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 int cpu_dma_latency = MTLK_HW_PM_QOS_DEFAULT; /* Default value of PM_QOS_CPU_DMA_LATENCY */
@@ -171,7 +171,7 @@ MODULE_PARM_DESC(step_to_fail, "Init step to simulate fail");
 MODULE_PARM_DESC(disable_11d_hint, "Disable 802.11d country hint from beacons");
 MODULE_PARM_DESC(disable_zwdfs, "Disable creating ZWDFS phy in case supported by CAL/PSDB");
 MODULE_PARM_DESC(single_radio, "Use only the first radio of a dual-band card (default 1)");
-MODULE_PARM_DESC(dummy_master, "Keep the first interface of a radio silent, as for the vendor hostapd (default 0)");
+MODULE_PARM_DESC(dummy_master, "Keep the master VAP as a silent dummy and give every AP interface a VAP of its own (default 1)");
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 MODULE_PARM_DESC(cpu_dma_latency, "Power save DMA latency");
 #endif
