@@ -88,6 +88,9 @@ mtlk_mmb_drv_get_disable_11d_hint_param(void);
 uint32 __MTLK_IFUNC
 mtlk_mmb_drv_get_disable_zwdfs(void);
 
+uint32 __MTLK_IFUNC
+mtlk_mmb_drv_get_single_radio(void);
+
 struct pci_dev * __MTLK_IFUNC
 mtlk_mmb_drv_get_pci_dev(struct _mtlk_mmb_drv_t *mmb_drv);
 #endif /* __MTLK_MMB_DRV_H_INCLUDED__ */

@@ -1603,6 +1603,8 @@ _mtlk_psdb_update_cdb_cfg_table (mtlk_hw_api_t *hw_api, hw_psdb_t *psdb, uint32 
     else
       max_radio = WAVE_CARD_RADIO_NUM_MAX_G6;
   }
+  if (mtlk_mmb_drv_get_single_radio())
+    max_radio = WAVE_CARD_RADIO_NUM_MIN;
   /* Use card config of 1st radio if CDB config was not set (missing) */
   cdb_table = __wave_psdb_get_cdb_cfg_table(psdb);
   radio_cfg = &cdb_table->radio_cfg[0];
