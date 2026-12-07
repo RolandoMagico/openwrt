@@ -702,6 +702,7 @@ struct _sta_entry {
   BOOL                         is_added_to_driver;
   mtlk_osal_spinlock_t         lock;
   mtlk_osal_timestamp_t        activity_timestamp;
+  uint32                       last_rd_count; /* rdCount when activity_timestamp was last updated from it */
   mtlk_osal_timestamp_t        connection_timestamp;
   mtlk_osal_timer_t           *keepalive_timer;      // Timer for polling station
   uint8                        peer_ap;              // Is peer AP?

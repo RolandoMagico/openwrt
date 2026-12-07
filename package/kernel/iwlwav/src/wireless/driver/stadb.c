@@ -290,6 +290,16 @@ mtlk_sta_update_mhi_peers_stats (sta_entry *sta)
 
   MTLK_ASSERT(sta);
   stat_cntrs = mtlk_sta_get_mhi_stat_array(sta);
+
+  /* The station is active when the firmware received data from it since
+   * the last statistics update. Otherwise activity_timestamp only moved
+   * when a poll of the client said so, and the inactive time reported to
+   * hostapd grew during traffic, making it poll busy stations. */
+  if (stat_cntrs->rdCount != sta->last_rd_count) {
+    sta->last_rd_count = stat_cntrs->rdCount;
+    sta->activity_timestamp = mtlk_osal_timestamp();
+  }
+
   /* Currently only one wss counter should be updated */
   value = mtlk_sta_get_cnt(sta, MTLK_STAI_CNT_DISCARD_PACKETS_RECEIVED);  /* last */
   value = stat_cntrs->swUpdateDrop - value;            /* delta = new - last */

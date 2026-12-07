@@ -11720,7 +11720,13 @@ int mtlk_mbss_send_vap_activate(struct nic *nic, mtlk_hw_band_e band)
 
   /* If the VAP has already been added, skip all the work */
   if (net_state & (NET_STATE_ACTIVATING | NET_STATE_DEACTIVATING | NET_STATE_CONNECTED)){
-    ELOG_D("CID-%04x: trying to activate an activated vap", mtlk_vap_get_oid(nic->vap_handle));
+    /* The master VAP is added by the first scan already and is still
+     * ACTIVATING when its BSS (or, with the dummy master, the first real
+     * BSS) starts: nothing to do then, and nothing to report as an error. */
+    if (NET_STATE_ACTIVATING == net_state)
+      ILOG1_D("CID-%04x: VAP is already added", mtlk_vap_get_oid(nic->vap_handle));
+    else
+      ELOG_D("CID-%04x: trying to activate an activated vap", mtlk_vap_get_oid(nic->vap_handle));
     goto end;
   }
 
