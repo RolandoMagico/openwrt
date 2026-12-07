@@ -6566,10 +6566,21 @@ static void _wv_ieee80211_op_link_sta_rc_update (struct ieee80211_hw *hw,
   mtlk_df_user_t *df_user = wv_iface_inf->df_user;
   mtlk_operating_mode_t operating_mode;
 
-  ILOG0_SD("wv_ieee80211_sta_rc_update for %s. changed = 0x%x",
+  ILOG1_SD("wv_ieee80211_sta_rc_update for %s. changed = 0x%x",
       ieee80211_vif_to_name(vif), changed);
   if (df_user == NULL) {
     ELOG_V("df_user is NULL");
+    return;
+  }
+
+  /* UM_MAN_OPERATING_MODE_REQ tells the firmware about the operating mode
+   * of the AP a station vif is connected to (vif_sid is that AP's SID); the
+   * request is a station ability only. On an AP vif mac80211 calls this for
+   * every associated station, e.g. after a channel switch, and the firmware
+   * adapts the rates itself, so there is nothing to send. */
+  if (vif->type != NL80211_IFTYPE_STATION) {
+    ILOG1_SD("%s: rc_update changed=0x%x ignored on a non-station vif",
+             ieee80211_vif_to_name(vif), changed);
     return;
   }
 
