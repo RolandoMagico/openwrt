@@ -6640,6 +6640,43 @@ static void _wv_ieee80211_op_link_sta_rc_update (struct ieee80211_hw *hw,
 
 }
 
+/*
+ * Data from a station reaches the stack past mac80211, so mac80211 never
+ * sees the station as active: the inactive time it reports (overriding the
+ * driver's, sta_set_sinfo() fills it in itself) is the time since the
+ * last acked frame mac80211 sent, and hostapd polls busy stations every
+ * ap_max_inactivity. Report a status-only ACK, without a frame, when the
+ * firmware counted received data for the station.
+ */
+void __MTLK_IFUNC
+wv_ieee80211_sta_report_activity (wave_radio_t *radio, struct ieee80211_sta *sta)
+{
+  wv_mac80211_t *mac80211;
+  struct ieee80211_hw *hw;
+  struct ieee80211_tx_info info;
+  struct ieee80211_tx_status status;
+
+  if (!radio || !sta)
+    return;
+  mac80211 = wave_radio_mac80211_get(radio);
+  if (!mac80211)
+    return;
+  hw = wv_ieee80211_hw_get(mac80211);
+  if (!hw)
+    return;
+
+  memset(&info, 0, sizeof(info));
+  memset(&status, 0, sizeof(status));
+  info.flags = IEEE80211_TX_STAT_ACK;
+  info.status.rates[0].idx = -1;
+  status.sta = sta;
+  status.info = &info;
+
+  local_bh_disable();
+  ieee80211_tx_status_ext(hw, &status);
+  local_bh_enable();
+}
+
 void __MTLK_IFUNC
 
 #if 0

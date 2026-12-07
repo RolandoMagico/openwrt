@@ -64,6 +64,8 @@ struct ieee80211_sta * __MTLK_IFUNC wave_vap_get_sta_by_aid (mtlk_vap_handle_t v
 void                   __MTLK_IFUNC wave_vap_increment_ndp_counter(mtlk_vap_handle_t vap_handle);
 
 
+struct ieee80211_sta;
+void                  __MTLK_IFUNC wv_ieee80211_sta_report_activity(wave_radio_t *radio, struct ieee80211_sta *sta);
 #if 0
 void                  __MTLK_IFUNC wv_ieee80211_radar_detected(wv_mac80211_t *mac80211, struct mtlk_chan_def *mcd, uint8 rbm);
 #else

@@ -35,6 +35,7 @@
 #include "mtlk_dfg.h"
 #include "mtlk_df_priv.h"
 #include "wave_radio.h"
+#include "mac80211.h"
 
 #define LOG_LOCAL_GID   GID_STADB
 #define LOG_LOCAL_FID   1
@@ -298,6 +299,9 @@ mtlk_sta_update_mhi_peers_stats (sta_entry *sta)
   if (stat_cntrs->rdCount != sta->last_rd_count) {
     sta->last_rd_count = stat_cntrs->rdCount;
     sta->activity_timestamp = mtlk_osal_timestamp();
+    /* and tell mac80211, whose inactive time is the one reported */
+    wv_ieee80211_sta_report_activity(wave_vap_radio_get(sta->vap_handle),
+                                     wv_sta_entry_get_mac80211_sta(sta));
   }
 
   /* Currently only one wss counter should be updated */
