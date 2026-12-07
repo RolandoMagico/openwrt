@@ -91,8 +91,8 @@ mtlk_mmb_drv_get_disable_zwdfs(void);
 uint32 __MTLK_IFUNC
 mtlk_mmb_drv_get_single_radio(void);
 
-uint32 __MTLK_IFUNC
-mtlk_mmb_drv_get_psdb_skip_table(void);
+BOOL __MTLK_IFUNC
+mtlk_mmb_drv_psdb_skip_table(uint32 table_id);
 
 struct pci_dev * __MTLK_IFUNC
 mtlk_mmb_drv_get_pci_dev(struct _mtlk_mmb_drv_t *mmb_drv);

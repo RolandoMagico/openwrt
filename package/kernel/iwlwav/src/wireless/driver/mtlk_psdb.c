@@ -2396,7 +2396,7 @@ mtlk_psdb_load_data_ex (mtlk_hw_t *hw, mtlk_txmm_t *txmm, hw_psdb_t *psdb, BOOL 
         table = psdb->tables[i];
         MTLK_ASSERT(NULL != table);
 
-        if (!first_radio && table->id && (table->id == mtlk_mmb_drv_get_psdb_skip_table())) {
+        if (!first_radio && mtlk_mmb_drv_psdb_skip_table(table->id)) {
             WLOG_DD("PSDB table %d: id 0x%06X skipped for the second radio (psdb_skip_table)",
                     i, table->id);
             continue;
