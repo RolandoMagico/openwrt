@@ -94,6 +94,9 @@ mtlk_mmb_drv_get_single_radio(void);
 BOOL __MTLK_IFUNC
 mtlk_mmb_drv_psdb_skip_table(uint32 table_id);
 
+int __MTLK_IFUNC
+mtlk_mmb_drv_get_bf_mode_2g(void);
+
 struct pci_dev * __MTLK_IFUNC
 mtlk_mmb_drv_get_pci_dev(struct _mtlk_mmb_drv_t *mmb_drv);
 #endif /* __MTLK_MMB_DRV_H_INCLUDED__ */

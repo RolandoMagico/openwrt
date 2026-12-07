@@ -5427,6 +5427,40 @@ static int _wv_ieee80211_op_get_connection_alive (struct ieee80211_hw *hw,
  * right after the master itself (the request is ignored for a VAP that
  * is not up yet, so it cannot be done any earlier).
  */
+/*
+ * The firmware's automatic beamforming makes the 2.4 GHz downlink of the
+ * FRITZ!Box 7590 AX much worse (HE-MCS 1 and half the frames retried at
+ * -55 dBm, three times the throughput without it), presumably as the
+ * antennas are not calibrated for it. Set the mode of the module parameter
+ * bf_mode_2g on 2.4 GHz radios when the first BSS starts, unless it was
+ * set to something other than the automatic mode already.
+ */
+static void
+_wv_set_default_bf_mode_2g (struct ieee80211_hw *hw, wave_radio_t *radio)
+{
+  int mode = mtlk_mmb_drv_get_bf_mode_2g();
+  uint32 cur;
+  mtlk_df_t *master_df;
+  int res;
+
+  if ((mode < 0) || (mode == BF_STATE_AUTO_MODE) || (mode >= BF_NUMBER_OF_MODES))
+    return; /* keep the firmware default */
+  if (!hw->conf.chandef.chan || (hw->conf.chandef.chan->band != NL80211_BAND_2GHZ))
+    return;
+  cur = WAVE_RADIO_PDB_GET_INT(radio, PARAM_DB_RADIO_BF_MODE);
+  if (!MTLK_PARAM_DB_BF_MODE_IS_INVALID(cur) && (cur != BF_STATE_AUTO_MODE))
+    return;
+  master_df = wave_radio_df_get(radio);
+  if (!master_df)
+    return;
+  res = mtlk_df_ui_set_cfg(mtlk_df_get_user(master_df), PRM_ID_BF_MODE,
+                           (char *)&mode, MTLK_IW_PRIW_PARAM(INT_ITEM, 1));
+  if (MTLK_ERR_OK != res)
+    WLOG_DD("Setting the 2.4 GHz beamforming mode %d failed, res=%d", mode, res);
+  else
+    ILOG0_D("2.4 GHz beamforming mode set to %d (bf_mode_2g)", mode);
+}
+
 static mtlk_error_t
 _wv_dummy_master_set_bss (struct ieee80211_hw *hw, wv_mac80211_t *mac80211,
                           mtlk_df_t *master_df, struct ieee80211_vif *vif)
@@ -7190,6 +7224,8 @@ static int _wv_ieee80211_op_start_ap (struct ieee80211_hw *hw,
     if (MTLK_ERR_OK == res)
       res = _wv_dummy_master_set_bss(hw, __wv_ieee80211_hw_get_mac80211(hw),
                                      wave_radio_df_get(radio), vif);
+    if (MTLK_ERR_OK == res)
+      _wv_set_default_bf_mode_2g(hw, radio);
     if (MTLK_ERR_OK != res) {
       ELOG_SD("%s: starting the dummy master VAP failed, res=%d",
               ieee80211_vif_to_name(vif), res);

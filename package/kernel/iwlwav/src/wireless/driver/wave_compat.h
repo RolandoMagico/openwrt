@@ -168,6 +168,7 @@ struct avm_ie {
  * dummy_master=0 the first interface lands on the master VAP.
  */
 uint32 mtlk_mmb_drv_get_dummy_master(void);
+int mtlk_mmb_drv_get_bf_mode_2g(void);
 #define wave_vap_is_dummy_master(vap) \
   (mtlk_mmb_drv_get_dummy_master() && mtlk_vap_is_master(vap))
 

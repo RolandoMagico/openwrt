@@ -89,6 +89,7 @@ static int disable_zwdfs = 0;
  */
 static int single_radio = 1;
 static int dummy_master = 1;
+static int bf_mode_2g = 4; /* BF_STATE_NON_BF */
 #define PSDB_SKIP_TABLES_MAX 8
 static uint psdb_skip_table[PSDB_SKIP_TABLES_MAX] = { 0 };
 static int psdb_skip_table_num = 0;
@@ -123,6 +124,7 @@ module_param(disable_zwdfs, int, 0);
 module_param(single_radio, int, 0);
 module_param(dummy_master, int, 0);
 module_param_array(psdb_skip_table, uint, &psdb_skip_table_num, 0);
+module_param(bf_mode_2g, int, 0);
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 module_param(cpu_dma_latency, int, 0);
 #endif
@@ -146,6 +148,7 @@ module_param(disable_zwdfs, int, AVM_MODULE_ACCESS);
 module_param(single_radio, int, AVM_MODULE_ACCESS);
 module_param(dummy_master, int, AVM_MODULE_ACCESS);
 module_param_array(psdb_skip_table, uint, &psdb_skip_table_num, AVM_MODULE_ACCESS);
+module_param(bf_mode_2g, int, AVM_MODULE_ACCESS);
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 module_param(cpu_dma_latency, int, AVM_MODULE_ACCESS);
 #endif
@@ -178,6 +181,7 @@ MODULE_PARM_DESC(disable_zwdfs, "Disable creating ZWDFS phy in case supported by
 MODULE_PARM_DESC(single_radio, "Use only the first radio of a dual-band card (default 1)");
 MODULE_PARM_DESC(dummy_master, "Keep the master VAP as a silent dummy and give every AP interface a VAP of its own (default 1)");
 MODULE_PARM_DESC(psdb_skip_table, "Debug: IDs of PSD tables not to send to the second radio of a card, e.g. 0x350000,0x200000 (default: none)");
+MODULE_PARM_DESC(bf_mode_2g, "Beamforming mode of 2.4 GHz radios: 0 explicit, 1 implicit, 2 STBC 1x2, 3 STBC 2x4, 4 off (default), -1 or 255 firmware default");
 #ifdef CPTCFG_IWLWAV_SET_PM_QOS
 MODULE_PARM_DESC(cpu_dma_latency, "Power save DMA latency");
 #endif
@@ -1089,6 +1093,12 @@ uint32
 mtlk_mmb_drv_get_dummy_master(void)
 {
   return dummy_master;
+}
+
+int __MTLK_IFUNC
+mtlk_mmb_drv_get_bf_mode_2g(void)
+{
+  return bf_mode_2g;
 }
 
 BOOL __MTLK_IFUNC
