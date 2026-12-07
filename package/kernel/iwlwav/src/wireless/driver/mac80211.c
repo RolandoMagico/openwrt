@@ -5428,11 +5428,14 @@ static int _wv_ieee80211_op_get_connection_alive (struct ieee80211_hw *hw,
  * is not up yet, so it cannot be done any earlier).
  */
 /*
- * The firmware's automatic beamforming makes the 2.4 GHz downlink of the
- * FRITZ!Box 7590 AX much worse (HE-MCS 1 and half the frames retried at
- * -55 dBm, three times the throughput without it), presumably as the
- * antennas are not calibrated for it. Set the mode of the module parameter
- * bf_mode_2g on 2.4 GHz radios when the first BSS starts, unless it was
+ * The firmware's automatic beamforming breaks down on 2.4 GHz for clients
+ * that share their 2.4 GHz radio with Bluetooth, e.g. an iPhone with a
+ * paired Apple Watch: the sounding feedback comes late or not at all and
+ * the steering goes stale. Measured on a FRITZ!Box 7590 AX at -55 dBm, such
+ * an iPhone drops from 54 to 17 Mbit/s (HE-MCS 1, half the frames retried)
+ * with beamforming on; without Bluetooth beamforming gains only 7-13 %
+ * (iPhone, MacBook). Set the mode of the module parameter bf_mode_2g on
+ * 2.4 GHz radios when the first BSS starts, off by default, unless it was
  * set to something other than the automatic mode already.
  */
 static void
