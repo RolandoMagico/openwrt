@@ -2389,9 +2389,10 @@ mtlk_psdb_load_data (mtlk_hw_t *hw, mtlk_txmm_t *txmm, hw_psdb_t *psdb)
         table = psdb->tables[i];
         MTLK_ASSERT(NULL != table);
 
+        ILOG0_DDD("PSDB table %d: id 0x%06X, %d words", i, table->id, table->nof_words);
         res = mtlk_hw_psdb_send_table(hw, txmm, table->id, (uint32 *)&table->data, table->nof_words);
         if (MTLK_ERR_OK != res) {
-            ELOG_DD("PSDB table %d loading failure, res %u", i, res);
+            ELOG_DDD("PSDB table %d (id 0x%06X) loading failure, res %d", i, table->id, res);
             goto FINISH;
         }
     }
