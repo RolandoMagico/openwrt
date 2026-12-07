@@ -2185,6 +2185,26 @@ int wave_radio_antenna_set(wave_radio_t *radio, u32 tx_ant, u32 rx_ant)
   MTLK_CFG_SET_ITEM_BY_FUNC_VOID(&coc_cfg, power_params,
     _wave_radio_coc_power_params_set, (FALSE, count_bits_set(tx_ant), count_bits_set(rx_ant),
       &coc_cfg.power_params));
+
+  /* The firmware takes the antennas to use from the CoC mask table, one
+   * mask per number of antennas (by default 0x1, 0x3, 0x7, 0xF: always the
+   * first ones). Put the requested mask into the entry for its number of
+   * antennas and keep the others, so that e.g. 0xE uses antennas 1-3
+   * instead of 0-2. */
+  {
+    mtlk_coc_power_cfg_t *pp = &coc_cfg.power_params;
+    unsigned n = count_bits_set(tx_ant);
+    unsigned i;
+
+    if ((tx_ant == rx_ant) && (n >= 1) && (n <= ARRAY_SIZE(pp->ant_mask_params.mask)) &&
+        (tx_ant <= MTLK_COC_ANT_MASK_VALUE_MAX)) {
+      for (i = 0; i < ARRAY_SIZE(pp->ant_mask_params.mask); i++)
+        pp->ant_mask_params.mask[i] = MTLK_COC_ANT_MASK_VALUE_UNDEF;
+      pp->ant_mask_params.mask[n - 1] = (uint8)tx_ant;
+      pp->nof_ant_masks = ARRAY_SIZE(pp->ant_mask_params.mask);
+    }
+  }
+
   res = _mtlk_df_user_invoke_core(mtlk_df_user_get_df(df_user),
     WAVE_RADIO_REQ_SET_COC_CFG, &clpb, &coc_cfg, sizeof(coc_cfg));
   res = _mtlk_df_user_process_core_retval(res, clpb, WAVE_RADIO_REQ_SET_COC_CFG,
