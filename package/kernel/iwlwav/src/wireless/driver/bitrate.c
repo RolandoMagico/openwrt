@@ -71,6 +71,16 @@ static uint8 he_cp_mode_to_cp_type_table[HE_CP_MODES_NUM] = {
 };
 
 
+/* HE CP mode (the scp field of the rate parameters) to the cfg80211 HE GI:
+ * 0 - 0.8 us, 1 - 1.6 us, 2 - 3.2 us; HE_CP_TYPE_* follow that order */
+uint32 __MTLK_IFUNC
+mtlk_bitrate_he_cp_mode_to_gi (uint32 scp)
+{
+  if (scp >= HE_CP_MODES_NUM)
+    return HE_CP_TYPE_SHORT;
+  return he_cp_mode_to_cp_type_table[scp];
+}
+
 #define _NV_            MTLK_BITRATE_INVALID
 
 /* Mode 0 (11a/g)   MCS 0...7, CBW 0, SCP 0 */

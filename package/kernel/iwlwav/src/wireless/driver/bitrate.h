@@ -212,6 +212,9 @@ mtlk_bitrate_info_rate_ready (uint32 phy_mode, uint32 rate_value)
 }
 
 uint32 __MTLK_IFUNC
+mtlk_bitrate_he_cp_mode_to_gi (uint32 scp);
+
+uint32 __MTLK_IFUNC
 mtlk_bitrate_hw_params_to_rate (uint32 mode, uint32 cbw, uint32 scp, uint32 mcs, uint32 nss);
 
 static __INLINE uint32

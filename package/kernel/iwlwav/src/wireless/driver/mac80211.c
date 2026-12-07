@@ -6721,6 +6721,75 @@ static int _wv_request_get_sta_info (mtlk_df_user_t *df_user, st_info_data_t *in
   return res;
 }
 
+static BOOL
+_wv_rssi_valid (int rssi)
+{
+  return (rssi != 0) && (rssi != RSSI_INVALID);
+}
+
+/* Convert a firmware rate (rate parameters and the rate in units of
+ * 100 kbit/s) to a cfg80211 rate_info. The values are checked against the
+ * ranges cfg80211_calculate_bitrate() accepts, which warns otherwise;
+ * when they do not fit, the rate is reported as a plain bitrate. */
+static BOOL
+_wv_fill_rate_info (struct rate_info *ri, const mtlk_wssa_drv_peer_rate_info1_t *info,
+                    uint32 rate)
+{
+  static const u8 bw_map[] = { RATE_INFO_BW_20, RATE_INFO_BW_40,
+                               RATE_INFO_BW_80, RATE_INFO_BW_160 };
+  BOOL bw_ok = (info->CbwIdx >= 0) && (info->CbwIdx < ARRAY_SIZE(bw_map));
+  BOOL nss_ok = (info->Nss >= 1) && (info->Nss <= 8);
+
+  memset(ri, 0, sizeof(*ri));
+
+  if (info->InfoFlag && bw_ok) {
+    ri->bw = bw_map[info->CbwIdx];
+    switch (info->PhyMode) {
+    case PHY_MODE_N:
+      if (info->Mcs >= 0 && info->Mcs < 32 && info->CbwIdx <= 1) {
+        ri->flags = RATE_INFO_FLAGS_MCS;
+        ri->mcs = info->Mcs;
+        if (info->Scp)
+          ri->flags |= RATE_INFO_FLAGS_SHORT_GI;
+        return TRUE;
+      }
+      break;
+    case PHY_MODE_AC:
+    case PHY_MODE_11AC_BF_DL:
+      if (info->Mcs >= 0 && info->Mcs <= 9 && nss_ok) {
+        ri->flags = RATE_INFO_FLAGS_VHT_MCS;
+        ri->mcs = info->Mcs;
+        ri->nss = info->Nss;
+        if (info->Scp)
+          ri->flags |= RATE_INFO_FLAGS_SHORT_GI;
+        return TRUE;
+      }
+      break;
+    case PHY_MODE_AX:
+    case PHY_MODE_AX_SU_EXT:
+    case PHY_MODE_11AX_MU_TRIG:
+    case PHY_MODE_11AX_MU_DL:
+    case PHY_MODE_11AX_BF_DL:
+      if (info->Mcs >= 0 && info->Mcs <= 11 && nss_ok) {
+        ri->flags = RATE_INFO_FLAGS_HE_MCS;
+        ri->mcs = info->Mcs;
+        ri->nss = info->Nss;
+        ri->he_gi = mtlk_bitrate_he_cp_mode_to_gi(info->Scp);
+        return TRUE;
+      }
+      break;
+    default: /* 11a/g, 11b: legacy rate below */
+      break;
+    }
+  }
+
+  memset(ri, 0, sizeof(*ri));
+  if (rate == MTLK_BITRATE_INVALID || rate > U16_MAX)
+    return FALSE;
+  ri->legacy = rate; /* both in units of 100 kbit/s */
+  return TRUE;
+}
+
 static void _wv_ieee80211_op_sta_statistics (struct ieee80211_hw *hw,
     struct ieee80211_vif *vif, struct ieee80211_sta *sta,
     struct station_info *sinfo)
@@ -6788,46 +6857,86 @@ static void _wv_ieee80211_op_sta_statistics (struct ieee80211_hw *hw,
     sinfo->tx_failed = sta_stats->ErrorsSent;
     sinfo->filled |= BIT(NL80211_STA_INFO_TX_FAILED);
 
-    /* SignalStrength is taken from STA statistics and might be 0 or -128
-     * right after STA connected, in that case take RSSI from
-     * last mgmt RSSI filled in _wv_request_get_sta_info() above */
-    max_rssi = (int8)sta_stats->SignalStrength;
-    if ((!max_rssi || (RSSI_INVALID == max_rssi)) &&
-        (sinfo->filled & BIT_ULL(NL80211_STA_INFO_SIGNAL)))
-      max_rssi = sinfo->signal;
-
-    /* Only one chain filled by driver for now */
-    sinfo->chains = 1;
-    sinfo->chain_signal[0] = max_rssi;
-    sinfo->filled |= BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL);
-
-    sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
     priv_sta = wv_ieee80211_get_sta(sta);
-    if (MTLK_BFIELD_GET(priv_sta->info.flags, STA_FLAGS_11ax)) {
-      sinfo->txrate.flags |= RATE_INFO_FLAGS_HE_MCS;
-      sinfo->txrate.mcs = mtlk_sta_get_max_mcs(priv_sta);
-      sinfo->txrate.nss = mtlk_sta_get_max_antennas(priv_sta);
-    } else if (MTLK_BFIELD_GET(priv_sta->info.flags, STA_FLAGS_11ac)) {
-      sinfo->txrate.flags |= RATE_INFO_FLAGS_VHT_MCS;
-      sinfo->txrate.mcs = mtlk_sta_get_max_mcs(priv_sta);
-      sinfo->txrate.nss = mtlk_sta_get_max_antennas(priv_sta);
-    } else if (MTLK_BFIELD_GET(priv_sta->info.flags, STA_FLAGS_11n)) {
-      sinfo->txrate.flags |= RATE_INFO_FLAGS_MCS;
-      sinfo->txrate.mcs = mtlk_sta_get_max_mcs(priv_sta);
-    } else /* for legacy */
-      sinfo->txrate.legacy = mtlk_sta_get_bitrate_max(priv_sta);
-    bw = mtlk_sta_get_max_bw(priv_sta);
-    if (bw == IEEE80211_STA_RX_BW_20)
-      sinfo->txrate.bw = RATE_INFO_BW_20;
-    else if (bw == IEEE80211_STA_RX_BW_40)
-      sinfo->txrate.bw = RATE_INFO_BW_40;
-    else if (bw == IEEE80211_STA_RX_BW_80)
-      sinfo->txrate.bw = RATE_INFO_BW_80;
-    else if (bw == IEEE80211_STA_RX_BW_160)
-      sinfo->txrate.bw = RATE_INFO_BW_160;
-    if (mtlk_sta_get_short_gi(priv_sta))
-      sinfo->txrate.flags |= RATE_INFO_FLAGS_SHORT_GI;
-    mtlk_sta_decref(priv_sta);
+    if (priv_sta) {
+      struct driver_sta_info dsi;
+      int i;
+
+      mtlk_core_get_driver_sta_info(priv_sta, &dsi);
+
+      /* Signal of the data frames, reported by the firmware periodically.
+       * Right after the connection it may be 0 or -128 (invalid): take
+       * the RSSI of the last management frame then, filled by
+       * _wv_request_get_sta_info() above. Report no signal rather than
+       * an invalid value, so mac80211 does not show -128. */
+      max_rssi = (int8)sta_stats->SignalStrength;
+      if (!_wv_rssi_valid(max_rssi) &&
+          (sinfo->filled & BIT_ULL(NL80211_STA_INFO_SIGNAL)))
+        max_rssi = sinfo->signal;
+      if (_wv_rssi_valid(max_rssi)) {
+        sinfo->signal = max_rssi;
+        sinfo->filled |= BIT_ULL(NL80211_STA_INFO_SIGNAL);
+      } else {
+        sinfo->filled &= ~BIT_ULL(NL80211_STA_INFO_SIGNAL);
+      }
+
+      if (_wv_rssi_valid(dsi.peer_stats.avg_rssi)) {
+        sinfo->signal_avg = dsi.peer_stats.avg_rssi;
+        sinfo->filled |= BIT_ULL(NL80211_STA_INFO_SIGNAL_AVG);
+      }
+
+      /* Per antenna signal; chains is a bitmap of the chains filled */
+      sinfo->chains = 0;
+      for (i = 0; i < ARRAY_SIZE(dsi.peer_stats.ShortTermRSSIAverage) &&
+                  i < IEEE80211_MAX_CHAINS; i++) {
+        int8 rssi = (int8)dsi.peer_stats.ShortTermRSSIAverage[i];
+        if (!_wv_rssi_valid(rssi))
+          continue;
+        sinfo->chain_signal[i] = rssi;
+        sinfo->chains |= BIT(i);
+      }
+      if (sinfo->chains)
+        sinfo->filled |= BIT_ULL(NL80211_STA_INFO_CHAIN_SIGNAL);
+
+      /* Rates actually used, from the firmware statistics */
+      if (_wv_fill_rate_info(&sinfo->rxrate, &dsi.rates_info.rx_data_rate_info,
+                             dsi.rates_info.RxDataRate))
+        sinfo->filled |= BIT_ULL(NL80211_STA_INFO_RX_BITRATE);
+
+      if (_wv_fill_rate_info(&sinfo->txrate, &dsi.rates_info.tx_data_rate_info,
+                             dsi.rates_info.TxDataRate)) {
+        sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
+      } else {
+        /* No TX statistics yet: report the highest rate the station
+         * supports, as the vendor driver did */
+        sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
+        if (MTLK_BFIELD_GET(priv_sta->info.flags, STA_FLAGS_11ax)) {
+          sinfo->txrate.flags |= RATE_INFO_FLAGS_HE_MCS;
+          sinfo->txrate.mcs = mtlk_sta_get_max_mcs(priv_sta);
+          sinfo->txrate.nss = mtlk_sta_get_max_antennas(priv_sta);
+        } else if (MTLK_BFIELD_GET(priv_sta->info.flags, STA_FLAGS_11ac)) {
+          sinfo->txrate.flags |= RATE_INFO_FLAGS_VHT_MCS;
+          sinfo->txrate.mcs = mtlk_sta_get_max_mcs(priv_sta);
+          sinfo->txrate.nss = mtlk_sta_get_max_antennas(priv_sta);
+        } else if (MTLK_BFIELD_GET(priv_sta->info.flags, STA_FLAGS_11n)) {
+          sinfo->txrate.flags |= RATE_INFO_FLAGS_MCS;
+          sinfo->txrate.mcs = mtlk_sta_get_max_mcs(priv_sta);
+        } else /* for legacy */
+          sinfo->txrate.legacy = mtlk_sta_get_bitrate_max(priv_sta);
+        bw = mtlk_sta_get_max_bw(priv_sta);
+        if (bw == IEEE80211_STA_RX_BW_20)
+          sinfo->txrate.bw = RATE_INFO_BW_20;
+        else if (bw == IEEE80211_STA_RX_BW_40)
+          sinfo->txrate.bw = RATE_INFO_BW_40;
+        else if (bw == IEEE80211_STA_RX_BW_80)
+          sinfo->txrate.bw = RATE_INFO_BW_80;
+        else if (bw == IEEE80211_STA_RX_BW_160)
+          sinfo->txrate.bw = RATE_INFO_BW_160;
+        if (mtlk_sta_get_short_gi(priv_sta))
+          sinfo->txrate.flags |= RATE_INFO_FLAGS_SHORT_GI;
+      }
+      mtlk_sta_decref(priv_sta);
+    }
 
   MTLK_CLPB_FINALLY(res)
     mtlk_clpb_delete(clpb);
