@@ -161,6 +161,18 @@ end:
  * abilities that exist only on the master VAP. With the dummy master the
  * hostapd-visible interfaces are secondary VAPs, so redirect such requests
  * to the master's df_user instead of failing with -EBUSY. */
+static mtlk_df_user_t *
+_wave_vendor_radio_df_user (struct wireless_dev *wdev)
+{
+  mtlk_df_t *master_df;
+  mtlk_df_user_t *df_user = mtlk_df_user_from_wdev(wdev);
+
+  if (df_user == NULL)
+    return NULL;
+  master_df = mtlk_df_user_get_master_df(df_user);
+  return master_df ? mtlk_df_get_user(master_df) : df_user;
+}
+
 static int set_radio_int_params (struct wiphy *wiphy, struct wireless_dev *wdev,
                                  const void *data, int data_len, uint16 cmd)
 {
@@ -1094,7 +1106,7 @@ static int _wave_ieee80211_vendor_set_BfMode (struct wiphy *wiphy, struct wirele
                                               const void *data, int data_len)
 {
   ILOG1_SSD("%s: Invoked from %s (%i)", wdev->netdev->name, current->comm, current->pid);
-  return set_int_params(wiphy, wdev, data, data_len, PRM_ID_BF_MODE);
+  return set_radio_int_params(wiphy, wdev, data, data_len, PRM_ID_BF_MODE);
 }
 
 /*! \brief      Set number of active antennas by antenna mask
@@ -2049,6 +2061,36 @@ static int get_int_params (struct wiphy *wiphy, struct wireless_dev *wdev,
                            const void *data, int data_len, uint16 cmd, uint16 num_of_params)
 {
   mtlk_df_user_t *df_user = mtlk_df_user_from_wdev(wdev);
+  int res = MTLK_ERR_OK;
+  int *recv_data;
+  int array_size = sizeof(int) * num_of_params;
+  uint16 len = 0;
+  if (df_user == NULL){
+    res = MTLK_ERR_NOT_READY;
+    return _mtlk_df_mtlk_to_linux_error_code(res);
+  }
+  recv_data = mtlk_osal_mem_alloc(array_size, MTLK_MEM_TAG_VENDOR_CMD_DATA);
+
+  if (!recv_data)
+    return _mtlk_df_mtlk_to_linux_error_code(MTLK_ERR_NO_MEM);
+
+  res = mtlk_df_ui_get_cfg(df_user, cmd, (char*)recv_data, MTLK_IW_PRIW_PARAM(INT_ITEM,num_of_params), &len);
+  if (res) {
+    mtlk_osal_mem_free(recv_data);
+    return _mtlk_df_mtlk_to_linux_error_code(res);
+  }
+
+  res = wv_cfg80211_vendor_cmd_alloc_and_reply(wiphy, recv_data, (sizeof(int) * len));
+  mtlk_osal_mem_free(recv_data);
+
+  return res;
+}
+
+/* As get_int_params(), for radio-wide parameters: see set_radio_int_params() */
+static int get_radio_int_params (struct wiphy *wiphy, struct wireless_dev *wdev,
+                           const void *data, int data_len, uint16 cmd, uint16 num_of_params)
+{
+  mtlk_df_user_t *df_user = _wave_vendor_radio_df_user(wdev);
   int res = MTLK_ERR_OK;
   int *recv_data;
   int array_size = sizeof(int) * num_of_params;
@@ -3060,7 +3102,7 @@ int _wave_ieee80211_vendor_get_BfMode (struct wiphy *wiphy, struct wireless_dev 
                                        const void *data, int data_len)
 {
   ILOG1_SSD("%s: Invoked from %s (%i)", wdev->netdev->name, current->comm, current->pid);
-  return get_int_params(wiphy, wdev, data, data_len, PRM_ID_BF_MODE, 1);
+  return get_radio_int_params(wiphy, wdev, data, data_len, PRM_ID_BF_MODE, 1);
 }
 
 /*! \brief      Get active antennas mask
