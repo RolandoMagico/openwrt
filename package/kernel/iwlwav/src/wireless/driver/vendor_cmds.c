@@ -157,6 +157,34 @@ end:
   return _mtlk_df_mtlk_to_linux_error_code(res);
 }
 
+/* Radio-wide parameters (radar emulation, radar detection) are handled by
+ * abilities that exist only on the master VAP. With the dummy master the
+ * hostapd-visible interfaces are secondary VAPs, so redirect such requests
+ * to the master's df_user instead of failing with -EBUSY. */
+static int set_radio_int_params (struct wiphy *wiphy, struct wireless_dev *wdev,
+                                 const void *data, int data_len, uint16 cmd)
+{
+  int res = MTLK_ERR_VALUE;
+  uint16 recv_num_of_params = data_len / sizeof(int);
+  mtlk_df_t *master_df;
+  mtlk_df_user_t *df_user = mtlk_df_user_from_wdev(wdev);
+  if (df_user == NULL){
+    res = MTLK_ERR_NOT_READY;
+    goto end;
+  }
+
+  master_df = mtlk_df_user_get_master_df(df_user);
+  if (master_df)
+    df_user = mtlk_df_get_user(master_df);
+
+  WAVE_CHECK_VENDOR_DATA(data);
+
+  res = mtlk_df_ui_set_cfg(df_user, cmd, (char*) data, MTLK_IW_PRIW_PARAM(INT_ITEM,recv_num_of_params));
+
+end:
+  return _mtlk_df_mtlk_to_linux_error_code(res);
+}
+
 /*! \brief      Set MAC address data specified by \a cmd
  *
  *  \param[in]  wiphy     Pointer to wireless hardware description (wiphy) structure
@@ -262,7 +290,7 @@ static int _wave_ieee80211_vendor_set_11hRadarDetect (struct wiphy *wiphy, struc
                                                       const void *data, int data_len)
 {
   ILOG1_SSD("%s: Invoked from %s (%i)", wdev->netdev->name, current->comm, current->pid);
-  return set_int_params(wiphy, wdev, data, data_len, PRM_ID_11H_RADAR_DETECTION);
+  return set_radio_int_params(wiphy, wdev, data, data_len, PRM_ID_11H_RADAR_DETECTION);
 }
 
 /*! \brief      Set debug Channel Availability Check (CAC) time in driver
@@ -296,7 +324,7 @@ static int _wave_ieee80211_vendor_set_11hEmulatRadar (struct wiphy *wiphy, struc
                                                       const void *data, int data_len)
 {
   ILOG1_SSD("%s: Invoked from %s (%i)", wdev->netdev->name, current->comm, current->pid);
-  return set_int_params(wiphy, wdev, data, data_len, PRM_ID_11H_EMULATE_RADAR_DETECTION);
+  return set_radio_int_params(wiphy, wdev, data, data_len, PRM_ID_11H_EMULATE_RADAR_DETECTION);
 }
 
 /*! \brief      Emulate Interferer event
