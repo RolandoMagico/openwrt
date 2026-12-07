@@ -7,10 +7,20 @@
 # mac80211 takes every interface address from the phy's perm_addr, and
 # the driver can only offer the address in each card's EEPROM, which is
 # the same on both cards (AC:9A:96:F1:BB:20 on the unit looked at). The
-# same TFFS keys are used, on the same PCIe domains; which key FRITZ!OS
-# gives which band on this board has not been checked, so the 5 GHz
-# radio may carry what FRITZ!OS uses for 2.4 GHz and the other way
-# round. Both are this unit's own addresses either way.
+# same TFFS keys are used, on the same PCIe domains: "macwlan" for the
+# 5 GHz card on domain 0 and "macwlan2" for the 2.4 GHz card on domain 1.
+# Two things point to FRITZ!OS doing the same: its /usr/bin/library.sh
+# (FRITZ!OS 08.25) gives "macwlan" to the first WLAN chip and "macwlan2"
+# to the second, and the first chip is wlan0, the card on domain 0 whose
+# calibration FRITZ!OS also names cal_wlan0; and the 7580, with the same
+# layout, uses the keys that way (see below). On the 7590 AX v2 unit this
+# was written on that gives:
+#
+#   macwlan   48:5D:35:BB:E8:33  5 GHz    (WAV624, 0000:01:00.0)
+#   macwlan2  48:5D:35:BB:E8:34  2.4 GHz  (WAV614, 0001:01:00.0)
+#
+# Not yet compared with the BSSIDs FRITZ!OS itself sends on that unit.
+# Both are the unit's own addresses either way.
 #
 # Only this board needs it. The 7560 and the 7590 keep their calibration
 # blobs in the urlader, and those blobs already carry the right address at
