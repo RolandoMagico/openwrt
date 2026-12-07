@@ -2970,6 +2970,13 @@ mtlk_psdb_load_to_hw (mtlk_hw_t *hw, mtlk_txmm_t *txmm)
     return mtlk_psdb_load_data(hw, txmm, _mtlk_hw_get_psdb(hw));
 }
 
+int __MTLK_IFUNC
+mtlk_psdb_load_to_hw_ex (mtlk_hw_t *hw, mtlk_txmm_t *txmm, BOOL first_radio)
+{
+    MTLK_ASSERT(hw);
+    return mtlk_psdb_load_data_ex(hw, txmm, _mtlk_hw_get_psdb(hw), first_radio);
+}
+
 psdb_any_table_t *
 mtlk_hw_get_psdb_regd_table (mtlk_hw_t *hw)
 {

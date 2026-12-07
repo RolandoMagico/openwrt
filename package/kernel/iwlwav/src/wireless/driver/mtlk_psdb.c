@@ -31,6 +31,7 @@
 #include "hw_hal.h"
 #include "mtlk_card_types.h"
 #include "core_config.h"
+#include "mtlk_mmb_drv.h"
 
 #define LOG_LOCAL_GID   GID_PSDB
 #define LOG_LOCAL_FID   1
@@ -2354,6 +2355,12 @@ mtlk_hw_psdb_send_table (mtlk_hw_t *hw, mtlk_txmm_t *txmm, uint32 table_id, uint
 int  __MTLK_IFUNC
 mtlk_psdb_load_data (mtlk_hw_t *hw, mtlk_txmm_t *txmm, hw_psdb_t *psdb)
 {
+    return mtlk_psdb_load_data_ex(hw, txmm, psdb, TRUE);
+}
+
+int  __MTLK_IFUNC
+mtlk_psdb_load_data_ex (mtlk_hw_t *hw, mtlk_txmm_t *txmm, hw_psdb_t *psdb, BOOL first_radio)
+{
     psdb_fields_array_t *fields;
     psdb_any_table_t    *table;
     int                  res = MTLK_ERR_FW;
@@ -2389,6 +2396,11 @@ mtlk_psdb_load_data (mtlk_hw_t *hw, mtlk_txmm_t *txmm, hw_psdb_t *psdb)
         table = psdb->tables[i];
         MTLK_ASSERT(NULL != table);
 
+        if (!first_radio && table->id && (table->id == mtlk_mmb_drv_get_psdb_skip_table())) {
+            WLOG_DD("PSDB table %d: id 0x%06X skipped for the second radio (psdb_skip_table)",
+                    i, table->id);
+            continue;
+        }
         ILOG0_DDD("PSDB table %d: id 0x%06X, %d words", i, table->id, table->nof_words);
         res = mtlk_hw_psdb_send_table(hw, txmm, table->id, (uint32 *)&table->data, table->nof_words);
         if (MTLK_ERR_OK != res) {

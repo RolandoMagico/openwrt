@@ -411,6 +411,7 @@ int psdb_get_field_val (hw_psdb_t *psdb, uint32 id, uint32 *val);
 int core_get_psdb_hw_limits (mtlk_core_t *core, const char *country, int chan_freq, psdb_pw_limits_t *pw_limits);
 
 int __MTLK_IFUNC mtlk_psdb_load_data (mtlk_hw_t *hw, mtlk_txmm_t *txmm, hw_psdb_t *psdb);
+int __MTLK_IFUNC mtlk_psdb_load_data_ex (mtlk_hw_t *hw, mtlk_txmm_t *txmm, hw_psdb_t *psdb, BOOL first_radio);
 int __MTLK_IFUNC mtlk_psdb_get_rate_power_list (mtlk_core_t *core, mtlk_clpb_t *clpb);
 
 uint32 __MTLK_IFUNC mtlk_psdb_country_to_regd_code (const char *country);

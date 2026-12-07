@@ -3681,6 +3681,7 @@ void wave_radio_channel_table_print(wave_radio_t *radio)
 /* FIXME: prototype */
 int __MTLK_IFUNC    mtlk_efuse_eeprom_load_to_hw (mtlk_hw_t *hw, mtlk_txmm_t *txmm, mtlk_hw_band_e band);
 int __MTLK_IFUNC    mtlk_psdb_load_to_hw(mtlk_hw_t *hw, mtlk_txmm_t *txmm);
+int __MTLK_IFUNC    mtlk_psdb_load_to_hw_ex(mtlk_hw_t *hw, mtlk_txmm_t *txmm, BOOL first_radio);
 int __MTLK_IFUNC    mtlk_hw_send_hdk_antennas_config(mtlk_hw_t *hw);
 
 static int
@@ -3966,7 +3967,7 @@ _wave_radio_calibrate_prepare (wave_radio_t *radio, mtlk_txmm_t *txmm, mtlk_hw_b
   }
 
   /* Send Platform Specific */
-  if (MTLK_ERR_OK != (res = mtlk_psdb_load_to_hw(hw, txmm))) {
+  if (MTLK_ERR_OK != (res = mtlk_psdb_load_to_hw_ex(hw, txmm, __wave_radio_is_first(radio)))) {
     /* Error already logged */
     return res;
   }
