@@ -1872,6 +1872,13 @@ endif
 endef
 TARGET_DEVICES += dlink_aquila-pro-ai-m30-a1
 
+define Device/dlink_aquila-pro-ai-m30-2-a1
+  $(call Device/dlink_aquila-pro-ai-m30-a1)
+  DEVICE_MODEL := AQUILA PRO AI M30-2
+  DEVICE_DTS := mt7981b-dlink-aquila-pro-ai-m30-2-a1
+endef
+TARGET_DEVICES += dlink_aquila-pro-ai-m30-2-a1
+
 define Device/dlink_aquila-pro-ai-m60-a1
   DEVICE_VENDOR := D-Link
   DEVICE_MODEL := AQUILA PRO AI M60
@@ -1890,6 +1897,13 @@ endif
 endif
 endef
 TARGET_DEVICES += dlink_aquila-pro-ai-m60-a1
+
+define Device/dlink_aquila-pro-ai-m60-2-a1
+  $(call Device/dlink_aquila-pro-ai-m60-a1)
+  DEVICE_MODEL := AQUILA PRO AI M60-2
+  DEVICE_DTS := mt7986a-dlink-aquila-pro-ai-m60-2-a1
+endef
+TARGET_DEVICES += dlink_aquila-pro-ai-m60-2-a1
 
 define Device/edgecore_eap111
   DEVICE_VENDOR := Edgecore
