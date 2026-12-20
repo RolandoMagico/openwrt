@@ -293,13 +293,13 @@ index 000000000000..d5cb30109ec1
 + * this board's FPGA-less sub-revision.
 + *
 + * The die layer's 250 kHz update rate selects a timer outside the SSO block,
-+ * which nothing in this kernel programs. Unless that timer already runs, no
-+ * output word ever reaches the shift register. A 10 Hz rate is the fastest
-+ * that selects the SSO block's own divided clock instead.
++ * which nothing in this kernel programs, and with the SSO block's own divided
++ * clock the lamps stay dark on this board as well. A rate of 0 makes the
++ * driver push the output word itself whenever a lamp changes.
 + */
 +&ssogpio {
 +	intel,sso-shift-clk-frequency-hz = <3125000>;
-+	intel,sso-update-rate-hz = <10>;
++	intel,sso-update-rate-hz = <0>;
 +
 +	/*
 +	 * The child must be named "ssoled", because the driver matches on

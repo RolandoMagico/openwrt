@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Roland Reinl <reinlroland+github@gmail.com>
+Date: Sun, 20 Dec 2026 19:30:00 +0100
+Subject: leds: lgm-sso: repeat the software update
+
+Without an update rate the driver sets SSO_CON0.SWU after each change. On a
+FRITZ!Box 7590 AX v2 the lamps then lag one change behind: a lamp that is
+switched on once stays dark until the next change of any lamp.
+
+A second update directly after the first one does not help, one that follows
+30 ms after the change does. Repeat the update after 50 ms.
+
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Roland Reinl <reinlroland+github@gmail.com>
+---
+ drivers/leds/blink/leds-lgm-sso.c | 37 +++++++++++++++++++++++++++++++++----
+ 1 file changed, 33 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/leds/blink/leds-lgm-sso.c b/drivers/leds/blink/leds-lgm-sso.c
+--- a/drivers/leds/blink/leds-lgm-sso.c
++++ b/drivers/leds/blink/leds-lgm-sso.c
+@@ -7,6 +7,7 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/clk.h>
++#include <linux/devm-helpers.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/gpio/driver.h>
+ #include <linux/init.h>
+@@ -19,6 +20,7 @@
+ #include <linux/regmap.h>
+ #include <linux/sizes.h>
+ #include <linux/uaccess.h>
++#include <linux/workqueue.h>
+ 
+ #define SSO_DEV_NAME			"lgm-sso"
+ 
+@@ -58,6 +60,7 @@
+ #define MAX_FREQ_RANK			10
+ #define DEF_GPTC_CLK_RATE		200000000
+ #define SSO_DEF_BRIGHTNESS		LED_HALF
++#define SSO_SW_UPDATE_DELAY_MS		50
+ 
+ /* SSO_CON0.RZFL: the shift clock edge the data line is driven on */
+ #define DATA_CLK_EDGE_RISING		0
+@@ -136,6 +139,7 @@
+ 	int freq;
+ 	u32 pins;
+ 	u32 alloc_bitmap;
++	struct delayed_work update_work;
+ };
+ 
+ /*
+@@ -509,6 +513,28 @@
+ 	return GPIO_LINE_DIRECTION_OUT;
+ }
+ 
++static void sso_gpio_update_work(struct work_struct *work)
++{
++	struct sso_led_priv *priv = container_of(to_delayed_work(work),
++						 struct sso_led_priv,
++						 gpio.update_work);
++
++	regmap_write_bits(priv->mmap, SSO_CON0, SSO_CON0_SWU, SSO_CON0_SWU);
++}
++
++/*
++ * Shift the output word out by software. On GRX500 an update right after a
++ * change still carries the previous state of the pin, so the lamps lag one
++ * change behind. An update 30 ms later was seen to carry the new state: repeat
++ * it once the pins have not changed for a while.
++ */
++static void sso_gpio_sw_update(struct sso_led_priv *priv)
++{
++	regmap_write_bits(priv->mmap, SSO_CON0, SSO_CON0_SWU, SSO_CON0_SWU);
++	mod_delayed_work(system_wq, &priv->gpio.update_work,
++			 msecs_to_jiffies(SSO_SW_UPDATE_DELAY_MS));
++}
++
+ static int
+ sso_gpio_dir_out(struct gpio_chip *chip, unsigned int offset, int value)
+ {
+@@ -517,8 +543,7 @@
+ 
+ 	regmap_update_bits(priv->mmap, SSO_CPU, BIT(offset), bit << offset);
+ 	if (!priv->gpio.freq)
+-		regmap_update_bits(priv->mmap, SSO_CON0, SSO_CON0_SWU,
+-				   SSO_CON0_SWU);
++		sso_gpio_sw_update(priv);
+ 
+ 	return 0;
+ }
+@@ -539,8 +564,7 @@
+ 
+ 	regmap_update_bits(priv->mmap, SSO_CPU, BIT(offset), value << offset);
+ 	if (!priv->gpio.freq)
+-		regmap_update_bits(priv->mmap, SSO_CON0, SSO_CON0_SWU,
+-				   SSO_CON0_SWU);
++		sso_gpio_sw_update(priv);
+ 
+ 	return 0;
+ }
+@@ -855,6 +879,11 @@
+ 	if (ret)
+ 		return ret;
+ 
++	ret = devm_delayed_work_autocancel(dev, &priv->gpio.update_work,
++					   sso_gpio_update_work);
++	if (ret)
++		return ret;
++
+ 	return sso_gpio_gc_init(dev, priv);
+ }
+ 
