@@ -1,0 +1,39 @@
+From: Roland Reinl <reinlroland+github@gmail.com>
+Subject: [PATCH] MIPS: dts: intel-mips: add the second xRX500 UART
+
+The xRX500 has a second ASC at 0x16700000, next to the console's asc0.
+It takes the same clocks and has three interrupt lines like asc0
+(GIC shared 76, 78 and 79). Describe it, disabled, so that a board can
+enable it for a peripheral chip.
+
+Signed-off-by: Roland Reinl <reinlroland+github@gmail.com>
+---
+--- a/arch/mips/boot/dts/intel-mips/xrx500.dtsi
++++ b/arch/mips/boot/dts/intel-mips/xrx500.dtsi
+@@ -192,8 +192,26 @@
+ 		interrupts = <GIC_SHARED 103 IRQ_TYPE_LEVEL_HIGH>,
+ 			<GIC_SHARED 105 IRQ_TYPE_LEVEL_HIGH>,
+ 			<GIC_SHARED 106 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cgu CLK_SSX4>, <&cgu GCLK_UART>;
++		clock-names = "freq", "asc";
++	};
++
++	/*
++	 * The second ASC. It shares the UART clock gate with asc0. Boards
++	 * use it for a peripheral chip rather than a console, and leave its
++	 * pins to the boot loader's default mux.
++	 */
++	asc1: serial@16700000 {
++		compatible = "lantiq,asc";
++		reg = <0x16700000 0x100000>;
++
++		interrupt-parent = <&gic>;
++		interrupts = <GIC_SHARED 76 IRQ_TYPE_LEVEL_HIGH>,
++			<GIC_SHARED 78 IRQ_TYPE_LEVEL_HIGH>,
++			<GIC_SHARED 79 IRQ_TYPE_LEVEL_HIGH>;
+ 		clocks = <&cgu CLK_SSX4>, <&cgu GCLK_UART>;
+ 		clock-names = "freq", "asc";
++		status = "disabled";
+ 	};
+ 
+ 	/*
