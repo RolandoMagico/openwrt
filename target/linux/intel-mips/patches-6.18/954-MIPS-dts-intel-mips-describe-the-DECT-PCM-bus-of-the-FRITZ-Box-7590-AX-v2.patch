@@ -1,0 +1,56 @@
+From: Roland Reinl <reinlroland+github@gmail.com>
+Subject: [PATCH] MIPS: dts: intel-mips: describe the DECT PCM bus of the FRITZ!Box 7590 AX v2
+
+The DECT base chip of the 7590 AX v2 sits directly on the TDM block of
+the GRX550 (0x16500000, frame interrupt GIC 52, second interrupt GIC 51,
+gate GCLK_TDM). Describe the block and its pins 28-31 (FSC, DO, DI, DCL,
+function 3, pulled up) with a "default" GPIO state and a "tdm" state for
+the driver that runs the bus.
+
+Signed-off-by: Roland Reinl <reinlroland+github@gmail.com>
+---
+--- a/arch/mips/boot/dts/intel-mips/seale_avm_fritz7590ax_v2.dts
++++ b/arch/mips/boot/dts/intel-mips/seale_avm_fritz7590ax_v2.dts
+@@ -357,4 +357,42 @@
+  */
+ &asc1 {
+ 	status = "okay";
++};
++
++/*
++ * The DECT base chip shares a PCM bus with the TDM block of the SoC; the
++ * chip drives the bit clock and the frame sync. Pins 28-31 are FSC, DO,
++ * DI and DCL (function 3); the "default" state keeps them as GPIOs until
++ * a driver switches them over.
++ */
++&pinctrl {
++	pinctrl_tdm_gpio: tdm-gpio-pins {
++		pins = <28>, <29>, <30>, <31>;
++		function = "gpio";
++		pinmux = <0>, <0>, <0>, <0>;
++		groups = "tdm-gpio";
++		bias-pull-up;
++	};
++
++	pinctrl_tdm: tdm-pins {
++		pins = <28>, <29>, <30>, <31>;
++		function = "tdm";
++		pinmux = <3>, <3>, <3>, <3>;
++		groups = "tdm";
++		bias-pull-up;
++	};
+ };
++
++/ {
++	tdm-pcm@16500000 {
++		compatible = "intel,xrx500-tdm-pcm";
++		reg = <0x16500000 0x100>;
++		interrupt-parent = <&gic>;
++		interrupts = <GIC_SHARED 52 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SHARED 51 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&cgu GCLK_TDM>;
++		pinctrl-names = "default", "tdm";
++		pinctrl-0 = <&pinctrl_tdm_gpio>;
++		pinctrl-1 = <&pinctrl_tdm>;
++	};
++};
