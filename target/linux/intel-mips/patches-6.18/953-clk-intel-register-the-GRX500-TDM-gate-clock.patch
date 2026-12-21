@@ -1,0 +1,26 @@
+From: Roland Reinl <reinlroland+github@gmail.com>
+Subject: [PATCH] clk: intel: register the GRX500 TDM gate clock
+
+G_TDM_SHIFT and GCLK_TDM have been defined since the driver landed, but
+no INTEL_GATE() line consumed them, so a node asking for
+<&cgu GCLK_TDM> got -EINVAL. Register the gate (GSR1 bit 25), with
+CLK_IGNORE_UNUSED like the other gates. The bit agrees with the vendor
+tree, whose PMU table gates the TDM block with module-0 bit 25 and
+whose clkgate1 output list places "tdm" at the same position.
+
+The first consumer is the TDM/PCM block that carries the DECT chip's
+bus on the FRITZ!Box 7590 AX v2.
+
+Signed-off-by: Roland Reinl <reinlroland+github@gmail.com>
+---
+--- a/drivers/clk/intel/clk-grx500.c
++++ b/drivers/clk/intel/clk-grx500.c
+@@ -146,6 +146,8 @@
+ 		   G_GPTC2_SHIFT, GATE_CLK_HW, 0),
+ 	INTEL_GATE(GCLK_UART, "g_uart", NULL, CLK_IGNORE_UNUSED, GRX500_CLK_GSR1,
+ 		   G_UART_SHIFT, GATE_CLK_HW, 0),
++	INTEL_GATE(GCLK_TDM, "g_tdm", NULL, CLK_IGNORE_UNUSED, GRX500_CLK_GSR1,
++		   G_TDM_SHIFT, GATE_CLK_HW, 0),
+ 	INTEL_GATE(GCLK_PCIE0, "g_pcie0", NULL, CLK_IGNORE_UNUSED, GRX500_CLK_GSR2,
+ 		   G_PCIE0_SHIFT, GATE_CLK_HW, 0),
+ 	INTEL_GATE(GCLK_PCIE1, "g_pcie1", NULL, CLK_IGNORE_UNUSED, GRX500_CLK_GSR2,
