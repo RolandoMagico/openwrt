@@ -1,0 +1,34 @@
+From: Roland Reinl <reinlroland+github@gmail.com>
+Subject: [PATCH] MIPS: dts: intel-mips: enable the DECT UART on the FRITZ!Box 7590 AX v2
+
+The DECT base chip of the 7590 AX v2 is connected to asc1: its ROM loader
+takes the firmware over this UART. Once the firmware runs, the host talks
+to it over the chip's PCM bus, not over the UART. Enable the port as
+serial1 (/dev/ttyLTQ1).
+
+Assisted-by: Claude:claude-opus-5-5 Claude:claude-opus-5-6
+Signed-off-by: Roland Reinl <reinlroland+github@gmail.com>
+---
+--- a/arch/mips/boot/dts/intel-mips/seale_avm_fritz7590ax_v2.dts
++++ b/arch/mips/boot/dts/intel-mips/seale_avm_fritz7590ax_v2.dts
+@@ -66,6 +66,7 @@
+ 	 */
+ 	aliases {
+ 		serial0 = &asc0;
++		serial1 = &asc1;
+ 
+ 		led-boot = &led_power;
+ 		led-running = &led_power;
+@@ -347,4 +348,12 @@
+ 		output-high;
+ 		line-name = "led-enable";
+ 	};
++};
++
++/*
++ * The ROM loader of the DECT base chip takes the chip's firmware over
++ * this UART. The chip's reset line is GPIO 0, its boot strap GPIO 35.
++ */
++&asc1 {
++	status = "okay";
+ };
